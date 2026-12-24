@@ -1,0 +1,32 @@
+__pycache__/
+*.py[cod]
+.build/
+release/
+build.log
+*.log
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+.venv/
+venv/
+wheels/
+
+# Machine-specific installed files and local user state
+Kitsune.ini
+unins*.dat
+unins*.exe
+unins*.msg
+preferences.json
+profiles.json
+service-history.json
+*-user.txt
+*.backup
+*.bak
+engine-private.zip
+engine-private.zip.sha256
+
+# Source-only export: engines are supplied separately
+/engine/*
+!/engine/README.md

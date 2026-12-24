@@ -1,0 +1,18 @@
+name: Source checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile app_version.py engine_core.py strategy_catalog.py kitsune_launcher.py build_kitsune.py kitsune_v37.py runtime_features.py engine_updates.py game_diagnostics.py tests/validate_engine_commands.py tests/validate_ui.py
+      - run: python -m unittest discover -s tests -v

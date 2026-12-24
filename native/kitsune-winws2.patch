@@ -1,0 +1,35 @@
+diff --git a/nfq2/nfqws.c b/nfq2/nfqws.c
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -2241,17 +2241,31 @@
+ 
+ enum {WF_TCP_IN, WF_UDP_IN, WF_TCP_OUT, WF_UDP_OUT, WF_ICMP_IN, WF_ICMP_OUT, WF_IPP_IN, WF_IPP_OUT, WF_RAW, WF_RAWF_PART, WF_RAWF_FILTER, GLOBAL_SSID_FILTER, GLOBAL_SSID_FILTER_NEG, GLOBAL_NLM_FILTER, GLOBAL_NLM_FILTER_NEG, WF_RAWF, WF_COUNT} t_wf_index;
+ int main(int argc, char **argv)
+ {
++#ifdef KITSUNE_CORE_BUILD
++	// Machine-readable provenance without service or packet capture initialization.
++	if (argc == 2 && !strcmp(argv[1], "--kitsune-info"))
++	{
++		printf("{\"engine\":\"winws2\",\"fork\":\"Kitsune\",\"build\":\"%s\",\"upstream_version\":\"%s\",\"upstream_commit\":\"%s\",\"lua_compat_ver\":%u}\n",
++			TOSTRING(KITSUNE_CORE_BUILD), TOSTRING(ZAPRET_GH_VER), TOSTRING(ZAPRET_GH_HASH), (unsigned)LUA_COMPAT_VER);
++		return fflush(stdout) == EOF ? 1 : 0;
++	}
++#endif
+ #ifdef __CYGWIN__
+ 	if (service_run(argc, argv))
+ 	{
+ 		// we were running as service. now exit.
+ 		return 0;
+ 	}
+ 	WinSetIcon();
+ #endif
+ 	MAKE_VER(params.verstr, sizeof(params.verstr));
+ 	printf("%s\n\n",params.verstr);
++#ifdef KITSUNE_CORE_BUILD
++	printf("Kitsune core %s\n", TOSTRING(KITSUNE_CORE_BUILD));
++#endif
++	// Preserve startup provenance in redirected logs even if initialization fails.
++	fflush(stdout);
+ 
+ 	int result, v;
+ 	int option_index = 0;

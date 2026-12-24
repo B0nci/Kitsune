@@ -1,0 +1,54 @@
+diff --git a/nfq2/packet_queue.h b/nfq2/packet_queue.h
+--- a/nfq2/packet_queue.h
++++ b/nfq2/packet_queue.h
+@@ -27,6 +27,7 @@
+ {
+ 	struct rawpacket_tailhead q;
+ 	unsigned int max_packets;
++	unsigned int count;
+ };
+ 
+ void rawpacket_queue_init(struct rawpacket_queue *q, unsigned int max_packets);
+diff --git a/nfq2/packet_queue.c b/nfq2/packet_queue.c
+--- a/nfq2/packet_queue.c
++++ b/nfq2/packet_queue.c
+@@ -8,6 +8,7 @@
+ {
+ 	TAILQ_INIT(&q->q);
+ 	q->max_packets = max_packets;
++	q->count = 0;
+ }
+ void rawpacket_free(struct rawpacket *rp)
+ {
+@@ -18,7 +19,11 @@
+ {
+ 	struct rawpacket *rp;
+ 	rp = TAILQ_FIRST(&q->q);
+-	if (rp)	TAILQ_REMOVE(&q->q, rp, next);
++	if (rp)
++	{
++		TAILQ_REMOVE(&q->q, rp, next);
++		q->count--;
++	}
+ 	return rp;
+ }
+ void rawpacket_queue_destroy(struct rawpacket_queue *q)
+@@ -74,16 +79,14 @@
+ 	rp->server_side = server_side;
+ 	
+ 	TAILQ_INSERT_TAIL(&q->q, rp, next);
++	q->count++;
+ 	
+ 	return rp;
+ }
+ 
+ unsigned int rawpacket_queue_count(const struct rawpacket_queue *q)
+ {
+-	const struct rawpacket *rp;
+-	unsigned int ct=0;
+-	TAILQ_FOREACH(rp, &q->q, next) ct++;
+-	return ct;
++	return q->count;
+ }
+ bool rawpacket_queue_empty(const struct rawpacket_queue *q)
+ {
