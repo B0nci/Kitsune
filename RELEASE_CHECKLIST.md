@@ -7,8 +7,8 @@
 - [x] Original launcher MIT license, Flowseal 2.0.0 notice, pinned Zapret 2 and LuaJIT licenses checked.
 - [x] Cygwin runtime version, corresponding source archive and license notices recorded.
 - [x] Source-only tree excludes engine fixture and machine-generated state.
-- [x] Owner confirmed YouTube and Discord operation on the replacement candidate; game connectivity unverified.
-- [ ] Review redistribution rights and notices for all packed dependencies, runtime data, artwork and seven extra domain entries.
-- [ ] Approve public distribution separately.
+- [x] Owner confirmed YouTube and Discord operation on the preceding candidate; game connectivity unverified.
+- [ ] Review redistribution rights and notices for all packed dependencies, runtime data and artwork.
+- [x] Owner confirmed the origin of the six retained additional domain entries and authorized public distribution.
 
-The network check applies to the tested engine and application version; packaging-only updates require fresh installer validation.
+The final package removes one owner-added domain; the engine binaries are unchanged. Network behavior after this list change remains unverified.

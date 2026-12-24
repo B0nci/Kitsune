@@ -6,7 +6,7 @@ Kitsune adapts the Windows distribution and presets from Flowseal, built around 
 | --- | --- | --- |
 | Zapret 2 | https://github.com/bol-van/zapret2 | winws2.exe, original Lua libraries, payload data |
 | Flowseal distribution | https://github.com/Flowseal/zapret-discord-youtube | strategy_catalog.py, original presets, configuration and bundled data |
-| Base IP and domain lists | [Flowseal 2.0.0](https://github.com/Flowseal/zapret-discord-youtube/tree/2.0.0/lists) | Four normalized list matches; list-general.txt includes seven additional domain entries |
+| Base IP and domain lists | [Flowseal 2.0.0](https://github.com/Flowseal/zapret-discord-youtube/tree/2.0.0/lists) | Four normalized list matches; list-general.txt includes six domain entries added by B0nci for Deadlock |
 | WinDivert | https://github.com/basil00/WinDivert | WinDivert.dll, WinDivert64.sys |
 | Cygwin | https://cygwin.com/licensing.html | cygwin1.dll |
 | Python packages | package upstreams | customtkinter, Pillow, psutil, pywin32, pystray, PyInstaller and transitive dependencies |
@@ -16,9 +16,9 @@ The [Kitsune license](LICENSE) covers original Kitsune code only. Third-party co
 
 ## General lists
 
-A comparison of all five list files in the original engine distribution against Flowseal 2.0.0 shows that `ipset-all.txt`, `ipset-exclude.txt`, `list-exclude.txt`, and `list-google.txt` match after line-ending and whitespace normalization. `list-general.txt` includes all 60 Flowseal entries plus seven additional domain entries; the source of those additions remains unverified.
+A comparison of all five list files in the original engine distribution against Flowseal 2.0.0 shows that `ipset-all.txt`, `ipset-exclude.txt`, `list-exclude.txt`, and `list-google.txt` match after line-ending and whitespace normalization. `list-general.txt` includes all 60 Flowseal entries plus six additional domain entries added by B0nci for Deadlock. The author confirmed the entries were their own additions.
 
-The large upstream [V3nilla IP set](https://github.com/V3nilla/IPSets-For-Bypass-in-Russia) has the same Git blob hash as Flowseal 2.0.0's `ipset-all.txt.backup` (`070bf534ca122f9f05f1f6ae1dbd895f8c8a745a`), but that backup is not present in the Kitsune engine distribution. No direct use of V3nilla's large IP set was established. Accordingly, Flowseal is credited as the immediate source of the bundled base lists. V3nilla's repository has no explicit license in its current tree; if its data is later incorporated, confirm redistribution rights first. This comparison does not establish the origins of the seven extra domains or all other bundled data.
+The large upstream [V3nilla IP set](https://github.com/V3nilla/IPSets-For-Bypass-in-Russia) has the same Git blob hash as Flowseal 2.0.0's `ipset-all.txt.backup` (`070bf534ca122f9f05f1f6ae1dbd895f8c8a745a`), but that backup is not present in the Kitsune engine distribution. No direct use of V3nilla's large IP set was established. Accordingly, Flowseal is credited as the immediate source of the bundled base lists. V3nilla's repository has no explicit license in its current tree; if its data is later incorporated, confirm redistribution rights first. This comparison does not establish the origins of all other bundled data.
 
 ## Verified upstream references
 
@@ -52,7 +52,7 @@ The Windows binary's reported upstream revision was confirmed as bol-van/zapret2
 
 ## v3.7.0 engine provenance
 
-The replacement installer uses the official WinDivert v2.2.2-A x64 DLL and driver. The driver Authenticode signature was valid; the installed engine binaries matched the staged binaries. Native fork identity, 96 strategy/mode dry-runs, UI, clean install, upgrade, relocation and uninstall checks passed. The owner confirmed YouTube and Discord operation on the tested replacement candidate. Game connectivity remains unverified.
+The replacement installer uses the official WinDivert v2.2.2-A x64 DLL and driver. The driver Authenticode signature was valid; the installed engine binaries matched the staged binaries. Native fork identity, 96 strategy/mode dry-runs, UI, clean install, upgrade, relocation and uninstall checks passed. The owner confirmed YouTube and Discord operation on the preceding candidate. The final package removes one owner-added domain without changing the engine binaries. Game connectivity and network behavior after this list change remain unverified.
 
 | File | SHA-256 |
 | --- | --- |
@@ -65,4 +65,4 @@ Installer and corresponding-source archive checksums are provided alongside the 
 
 Cygwin runtime version: 3.6.12-1 (x86_64). Its API library is LGPL-3.0-or-later with the [Cygwin linking exception](https://cygwin.com/licensing.html). The source package contains the full upstream newlib-cygwin source archive and Cygwin packaging recipe. Exact Cygwin notices are retained under `native/cygwin/` and copied into the installer. Corresponding [Cygwin source package listing](https://cygwin.org/cygwin/packages/summary/cygwin-src.html) and [WinDivert source](https://github.com/basil00/WinDivert/tree/v2.2.2) are available upstream. Source archive SHA-256 values: Cygwin 3.6.12-1 `a7568019f048f95a61243b0ab389357947851a33ec50d7f6e8d8542aaee00150`; WinDivert v2.2.2 `300c1b14e08652e0f8647bf06e9b212f924af76cb2459bd0f88da481c9b08336`. Python package dependencies are pinned in `requirements-release.txt`.
 
-Of the 43 files in the original engine distribution, 42 match Flowseal 2.0.0 byte-for-byte or after line-ending normalization; the remaining list includes seven additional domain entries of unverified provenance. Redistribution review remains open.
+Of the 43 files in the original engine distribution, 42 match Flowseal 2.0.0 byte-for-byte or after line-ending normalization; the final list retains six additional domain entries added by B0nci. Redistribution review remains open.
