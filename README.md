@@ -32,9 +32,13 @@ HTTPS-проверка не гарантирует доступность все
 
 ![Главное окно / Main window](docs/screenshots/main.webp)
 
-| Стратегии / Strategies | Сервисы и диагностика / Services and diagnostics |
-| --- | --- |
-| ![Стратегии](docs/screenshots/strategies.webp) | ![Диагностика](docs/screenshots/diagnostics.webp) |
+### Стратегии / Strategies
+
+![Стратегии / Strategies](docs/screenshots/strategies.webp)
+
+### Сервисы и диагностика / Services and diagnostics
+
+![Сервисы и диагностика / Services and diagnostics](docs/screenshots/diagnostics.webp)
 
 ## Установка
 
