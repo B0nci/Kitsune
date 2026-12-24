@@ -6,7 +6,7 @@
 
 [Русский](#о-проекте) · [English](#english)
 
-**v3.7.0 · Windows x64 · Private release**
+**v3.7.0 · Windows x64**
 
 ### [⬇ Скачать Kitsune (.exe)](https://github.com/B0nci/Kitsune/releases/download/v3.7.0/Kitsune_Setup_v3.7.0.exe)
 
@@ -44,7 +44,7 @@ HTTPS-проверка не гарантирует доступность все
 
 Движок включён в полный установщик. Распаковывать ZIP, отдельно устанавливать Python или Zapret не требуется.
 
-**Системные требования:** Windows x64, права администратора. Доступ к скачиванию предоставляется участникам приватного репозитория.
+**Системные требования:** Windows x64, права администратора.
 
 Для сборки из исходников и переноса установки см. [README_RU.txt](README_RU.txt).
 
@@ -62,16 +62,16 @@ Kitsune — независимый неофициальный проект.
 
 [MIT](LICENSE) для оригинального кода Kitsune; сторонние компоненты сохраняют собственные лицензии. Подробности: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [FLOWSEAL_NOTICE.txt](FLOWSEAL_NOTICE.txt).
 
-Публичное распространение требует завершения [лицензионной проверки](RELEASE_CHECKLIST.md).
+Сведения о проверках и происхождении компонентов: [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 ## English
 
 Kitsune is an independent Windows GUI launcher based on Zapret 2 with a custom winws2 fork, strategy management, service profiles, diagnostics, backup and rollback.
 
-**[Download the Windows x64 installer](https://github.com/B0nci/Kitsune/releases/latest)** (private repository access required). The full installer includes the engine; Python and separate engine installation are not required.
+**[Download the Windows x64 installer](https://github.com/B0nci/Kitsune/releases/latest)**. The full installer includes the engine; Python and separate engine installation are not required.
 
 Original engine: [bol-van](https://github.com/bol-van/zapret2). Windows distribution, presets and base IP/domain lists: [Flowseal](https://github.com/Flowseal/zapret-discord-youtube).
 
 **[B0nci](https://github.com/B0nci)** — creator and developer of Kitsune.
 
-See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and [release checklist](RELEASE_CHECKLIST.md). Public redistribution has not been approved.
+See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and [release checklist](RELEASE_CHECKLIST.md).

@@ -208,7 +208,7 @@ def main():
     if not EXTERNAL:
         import engine_core
         engine_core.check_engine(ROOT / "engine")
-    log("Installer mode: " + ("external engine (not bundled)" if EXTERNAL else "private bundled engine"))
+    log("Installer mode: " + ("external engine (not bundled)" if EXTERNAL else "bundled engine"))
     fingerprint = source_fingerprint()
     if setup_is_current(fingerprint):
         log("Using verified, unchanged installer from the previous build.")

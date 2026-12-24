@@ -1,4 +1,4 @@
-# Exact package versions from the verified private v3.7.0 build inventory.
+# Exact package versions from the verified v3.7.0 build inventory.
 altgraph==0.17.5
 customtkinter==5.2.2
 darkdetect==0.8.0

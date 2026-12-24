@@ -6,9 +6,9 @@
 - [x] Installer and corresponding third-party source archive SHA-256 recorded.
 - [x] Original launcher MIT license, Flowseal 2.0.0 notice, pinned Zapret 2 and LuaJIT licenses checked.
 - [x] Cygwin runtime version, corresponding source archive and license notices recorded.
-- [x] Source-only tree excludes private engine fixture and machine-generated state.
-- [ ] Verify replacement candidate on the owner's network (including video and voice); game connectivity unverified.
+- [x] Source-only tree excludes engine fixture and machine-generated state.
+- [x] Owner confirmed YouTube and Discord operation on the replacement candidate; game connectivity unverified.
 - [ ] Review redistribution rights and notices for all packed dependencies, runtime data, artwork and seven extra domain entries.
 - [ ] Approve public distribution separately.
 
-Tests of the earlier installer do not establish network behavior of the replacement candidate.
+The network check applies to the tested engine and application version; packaging-only updates require fresh installer validation.

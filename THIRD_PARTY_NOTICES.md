@@ -50,9 +50,9 @@ packed-file manifest. The inventory does not constitute a complete license or pr
 The Windows binary's reported upstream revision was confirmed as bol-van/zapret2 v1.0.7, commit 038c97e5819df10f8e8c22a2f1fffe57f2f7379b (Lua compatibility 6). The native source patches and exact LuaJIT source revision are documented under `native/`. The build includes upstream Zapret and LuaJIT copyright notices. Cygwin runtime/package versions and binary hashes are recorded in the native build artifact; distribution requirements and outstanding verification are documented in the release checklist. The pinned Zapret 2 and LuaJIT license texts were compared with the upstream revisions and match. `WINDIVERT_LICENSE_REFERENCE.txt` contains the official v2.2.2 license as a reference; the candidate uses the matching official signed driver and DLL, with accompanying source materials.
 
 
-## v3.7.0 release candidate
+## v3.7.0 engine provenance
 
-The replacement installer uses the official WinDivert v2.2.2-A x64 DLL and driver. The driver Authenticode signature was valid; the installed engine binaries matched the staged binaries. Native fork identity, 96 strategy/mode dry-runs, UI, clean install, upgrade, relocation and uninstall checks passed. On-network behavior of this replacement remains to be verified.
+The replacement installer uses the official WinDivert v2.2.2-A x64 DLL and driver. The driver Authenticode signature was valid; the installed engine binaries matched the staged binaries. Native fork identity, 96 strategy/mode dry-runs, UI, clean install, upgrade, relocation and uninstall checks passed. The owner confirmed YouTube and Discord operation on the tested replacement candidate. Game connectivity remains unverified.
 
 | File | SHA-256 |
 | --- | --- |
@@ -60,8 +60,8 @@ The replacement installer uses the official WinDivert v2.2.2-A x64 DLL and drive
 | WinDivert64.sys | `8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2` |
 | cygwin1.dll | `ed9d5379061e5de79c3375cc62246c2142ea1c97d94f4d16bfbea6fb1b7fc889` |
 | winws2.exe | `f95e19eb9439d04f4b7989e4e49e26c0a7fc303b32a102e09a8bb623d545e826` |
-| Kitsune_Setup_v3.7.0.exe | `1613fd4290f42598810727d8818bf5adc6be71e42b704b365cd9642e505b0e7f` |
-| Kitsune_v3.7.0_Third_Party_Sources.zip | `f1624555441a3047c4f622708d05ffcd88b751f8f6778e436bd8289b397609fa` |
+
+Installer and corresponding-source archive checksums are provided alongside the release assets.
 
 Cygwin runtime version: 3.6.12-1 (x86_64). Its API library is LGPL-3.0-or-later with the [Cygwin linking exception](https://cygwin.com/licensing.html). The source package contains the full upstream newlib-cygwin source archive and Cygwin packaging recipe. Exact Cygwin notices are retained under `native/cygwin/` and copied into the installer. Corresponding [Cygwin source package listing](https://cygwin.org/cygwin/packages/summary/cygwin-src.html) and [WinDivert source](https://github.com/basil00/WinDivert/tree/v2.2.2) are available upstream. Source archive SHA-256 values: Cygwin 3.6.12-1 `a7568019f048f95a61243b0ab389357947851a33ec50d7f6e8d8542aaee00150`; WinDivert v2.2.2 `300c1b14e08652e0f8647bf06e9b212f924af76cb2459bd0f88da481c9b08336`. Python package dependencies are pinned in `requirements-release.txt`.
 
