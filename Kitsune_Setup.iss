@@ -5,6 +5,12 @@
   #error "Run build_kitsune.py to supply the release version"
 #endif
 #define MyAppExeName "Kitsune.exe"
+#ifndef ExternalEngineOnly
+#define EngineWinwsHash GetSHA256OfFile("engine\bin\winws2.exe")
+#define EngineWinDivertHash GetSHA256OfFile("engine\bin\WinDivert.dll")
+#define EngineDriverHash GetSHA256OfFile("engine\bin\WinDivert64.sys")
+#define EngineCygwinHash GetSHA256OfFile("engine\bin\cygwin1.dll")
+#endif
 
 [Setup]
 AppId={{99AF6CA8-505E-460B-8C70-36EA8E5BC2B1}
@@ -48,7 +54,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "release\Kitsune\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Engine is installed only when the user selects the bundled copy.
 #ifndef ExternalEngineOnly
-Source: "engine\bin\*"; DestDir: "{app}\engine\bin"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: UseBundledEngine
+; Only replace a native binary when its packaged SHA-256 differs.
+Source: "engine\bin\*"; Excludes: "winws2.exe,WinDivert.dll,WinDivert64.sys,cygwin1.dll"; DestDir: "{app}\engine\bin"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: UseBundledEngine
+Source: "engine\bin\winws2.exe"; DestDir: "{app}\engine\bin"; Flags: ignoreversion; Check: NeedEngineBinary('winws2.exe', '{#EngineWinwsHash}')
+Source: "engine\bin\WinDivert.dll"; DestDir: "{app}\engine\bin"; Flags: ignoreversion; Check: NeedEngineBinary('WinDivert.dll', '{#EngineWinDivertHash}')
+Source: "engine\bin\WinDivert64.sys"; DestDir: "{app}\engine\bin"; Flags: ignoreversion; Check: NeedEngineBinary('WinDivert64.sys', '{#EngineDriverHash}')
+Source: "engine\bin\cygwin1.dll"; DestDir: "{app}\engine\bin"; Flags: ignoreversion; Check: NeedEngineBinary('cygwin1.dll', '{#EngineCygwinHash}')
 Source: "engine\lua\*"; DestDir: "{app}\engine\lua"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: UseBundledEngine
 Source: "engine\lists\*"; DestDir: "{app}\engine\lists"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs; Check: UseBundledEngine
 Source: "engine\utils\*"; DestDir: "{app}\engine\utils"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs; Check: UseBundledEngine
@@ -140,6 +151,60 @@ begin
   Result := True;
 #endif
 end;
+
+#ifndef ExternalEngineOnly
+function EngineBinaryPath(const Name: String): String;
+begin
+  Result := AddBackslash(WizardDirValue) + 'engine\bin\' + Name;
+end;
+
+function NeedEngineBinary(const Name, ExpectedHash: String): Boolean;
+var
+  Target: String;
+begin
+  Result := True;
+  Target := EngineBinaryPath(Name);
+  if not FileExists(Target) then exit;
+  try
+    Result := CompareText(GetSHA256OfFile(Target), ExpectedHash) <> 0;
+    if not Result then
+      Log('Kitsune: identical native file retained: ' + Name);
+  except
+    { Never silently trust a file that cannot be read. }
+    Log('Kitsune: unable to hash existing native file: ' + Name);
+  end;
+end;
+
+function EngineBinaryError(const Name, ExpectedHash: String): String;
+var
+  Target: String;
+  Stream: TFileStream;
+begin
+  Result := '';
+  Target := EngineBinaryPath(Name);
+  if not FileExists(Target) then exit;
+  try
+    if CompareText(GetSHA256OfFile(Target), ExpectedHash) = 0 then exit;
+    { Read/write exclusive open is a non-destructive preflight. }
+    Stream := TFileStream.Create(Target, fmOpenReadWrite or fmShareExclusive);
+    Stream.Free;
+  except
+    Log('Kitsune: existing native file cannot be safely replaced: ' + Target);
+    Result := 'Файл движка ' + Name + ' занят или недоступен. Закройте Kitsune и перезагрузите Windows перед обновлением. Установщик не останавливает внешние службы WinDivert.';
+  end;
+end;
+
+function CheckEngineUpgrade: String;
+begin
+  Result := EngineBinaryError('WinDivert64.sys', '{#EngineDriverHash}');
+  if Result <> '' then exit;
+  Result := EngineBinaryError('WinDivert.dll', '{#EngineWinDivertHash}');
+  if Result <> '' then exit;
+  Result := EngineBinaryError('winws2.exe', '{#EngineWinwsHash}');
+  if Result <> '' then exit;
+  Result := EngineBinaryError('cygwin1.dll', '{#EngineCygwinHash}');
+end;
+#endif
 
 function SelectedEngineDir: String;
 begin
@@ -276,6 +341,10 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := DirectoryChangeError;
   if Result <> '' then exit;
+#ifndef ExternalEngineOnly
+  Result := CheckEngineUpgrade;
+  if Result <> '' then exit;
+#endif
   if (EngineChoice.SelectedValueIndex = 2) or UseBundledEngine or HasEngine(SelectedEngineDir) then
     Result := ''
   else
@@ -311,9 +380,17 @@ begin
     SettingsDir := ExpandConstant('{localappdata}\Kitsune');
     if DirExists(SettingsDir) then
     begin
-      if SuppressibleMsgBox('Удалить также локальные настройки, корзину стратегий, историю и журналы Kitsune текущей учётной записи? Если выбрать «Нет», они сохранятся для следующей установки. Внешний Zapret не будет удалён.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      if SuppressibleMsgBox('Удалить также локальные настройки, корзину стратегий, пользовательские адреса, историю и журналы Kitsune текущей учётной записи? Если выбрать «Нет», они сохранятся для следующей установки. Внешний Zapret не будет удалён.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       begin
         Failed := False;
+        if FileExists(SettingsDir + '\user-rules.txt') then
+          if not DeleteFile(SettingsDir + '\user-rules.txt') then Failed := True;
+        if FileExists(SettingsDir + '\user-strategy-rules.json') then
+          if not DeleteFile(SettingsDir + '\user-strategy-rules.json') then Failed := True;
+        if FileExists(SettingsDir + '\user-domains.txt') then
+          if not DeleteFile(SettingsDir + '\user-domains.txt') then Failed := True;
+        if FileExists(SettingsDir + '\user-ips.txt') then
+          if not DeleteFile(SettingsDir + '\user-ips.txt') then Failed := True;
         if FileExists(SettingsDir + '\preferences.json') then
           if not DeleteFile(SettingsDir + '\preferences.json') then Failed := True;
         if FileExists(SettingsDir + '\launcher.log') then

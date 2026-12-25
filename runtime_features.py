@@ -141,6 +141,15 @@ def restore_settings(source, files):
                 raise ValueError(f'Некорректный JSON: {key}') from error
             if not isinstance(parsed, expected):
                 raise ValueError(f'Некорректный формат: {key}')
+    if 'user_rules' in data or 'user_strategy_rules' in data:
+        import user_lists
+        def rules_text(key):
+            if key in data:
+                return data[key]
+            return user_lists.read_text(files[key]) if key in files else ''
+        common = user_lists.parse(rules_text('user_rules'))
+        profiles = user_lists.parse_profiles(rules_text('user_strategy_rules'))
+        user_lists.validate_totals(common, profiles)
     previous = {}
     try:
         for key, value in data.items():

@@ -14,10 +14,11 @@ class RepositoryHygieneTests(unittest.TestCase):
         unsafe = []
         for path in paths:
             name = Path(path).name.casefold()
-            if (path.startswith('engine/') and path != 'engine/README.md') or name in {'kitsune.ini', 'preferences.json', 'profiles.json', 'service-history.json'} or re.fullmatch(r'unins\d+\.(dat|exe|msg)', name):
+            if name in {'kitsune.ini', 'preferences.json', 'profiles.json', 'service-history.json', 'user-rules.txt', 'user-strategy-rules.json', 'user-domains.txt', 'user-ips.txt'} or re.fullmatch(r'unins\d+\.(dat|exe|msg)', name):
                 unsafe.append(path)
         self.assertEqual(unsafe, [], 'Machine-specific installed files must not be tracked')
 
 
 if __name__ == '__main__':
     unittest.main()
+

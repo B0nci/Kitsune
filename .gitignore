@@ -21,6 +21,10 @@ unins*.msg
 preferences.json
 profiles.json
 service-history.json
+user-rules.txt
+user-strategy-rules.json
+user-domains.txt
+user-ips.txt
 *-user.txt
 *.backup
 *.bak
@@ -30,3 +34,9 @@ engine-private.zip.sha256
 # Source-only export: engines are supplied separately
 /engine/*
 !/engine/README.md
+
+# Local diagnostics, crash dumps and installer cache
+Kitsune_Diagnostics*.zip
+Kitsune_Diagnostics_Result*.txt
+*.dmp
+setup-cache.json

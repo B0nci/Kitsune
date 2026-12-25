@@ -14,5 +14,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m py_compile app_version.py engine_core.py strategy_catalog.py kitsune_launcher.py build_kitsune.py kitsune_v37.py runtime_features.py engine_updates.py game_diagnostics.py tests/validate_engine_commands.py tests/validate_ui.py
+      - run: python -m py_compile app_version.py engine_core.py strategy_catalog.py kitsune_launcher.py build_kitsune.py kitsune_app.py runtime_features.py user_lists.py engine_updates.py game_diagnostics.py tests/validate_engine_commands.py tests/validate_ui.py
       - run: python -m unittest discover -s tests -v

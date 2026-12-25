@@ -133,7 +133,7 @@ def digest(path):
 
 def source_fingerprint():
     files = [ROOT / name for name in (
-        "app_version.py", "engine_core.py", "kitsune_launcher.py", "kitsune_v37.py", "runtime_features.py", "engine_updates.py", "game_diagnostics.py", "collect_runtime_notices.py",
+        "app_version.py", "engine_core.py", "kitsune_launcher.py", "kitsune_app.py", "runtime_features.py", "user_lists.py", "engine_updates.py", "game_diagnostics.py", "collect_runtime_notices.py",
         "strategy_catalog.py", "build_kitsune.py", "Kitsune_Setup.iss", "Kitsune.ico",
         "LICENSE", "FLOWSEAL_NOTICE.txt", "THIRD_PARTY_NOTICES.md", "native/WINDIVERT_LICENSE_REFERENCE.txt",
         "native/UPSTREAM_LICENSE.txt", "native/LUAJIT_COPYRIGHT.txt",
@@ -202,7 +202,7 @@ def main():
         raise RuntimeError("Run the builder with 64-bit Python on Windows x64.")
     if sys.version_info < (3, 10) or sys.version_info >= (3, 15):
         raise RuntimeError("Use Python 3.10-3.14 x64 (3.11 or 3.12 recommended).")
-    for name in ("kitsune_launcher.py", "kitsune_v37.py", "runtime_features.py", "engine_updates.py", "game_diagnostics.py", "collect_runtime_notices.py", "strategy_catalog.py", "engine_core.py", "app_version.py", "Kitsune.ico", "Kitsune_Setup.iss", "LICENSE", "FLOWSEAL_NOTICE.txt", "THIRD_PARTY_NOTICES.md"):
+    for name in ("kitsune_launcher.py", "kitsune_app.py", "runtime_features.py", "user_lists.py", "engine_updates.py", "game_diagnostics.py", "collect_runtime_notices.py", "strategy_catalog.py", "engine_core.py", "app_version.py", "Kitsune.ico", "Kitsune_Setup.iss", "LICENSE", "FLOWSEAL_NOTICE.txt", "THIRD_PARTY_NOTICES.md"):
         if not (ROOT / name).is_file():
             raise RuntimeError(f"Missing build input: {name}")
     if not EXTERNAL:
@@ -237,7 +237,7 @@ def main():
         log("Reusing validated build environment; skipping Internet dependency installation.")
     version_resource = generate_version_resource()
     run(python, "-m", "py_compile", ROOT / "kitsune_launcher.py", ROOT / "strategy_catalog.py",
-        ROOT / "engine_core.py", ROOT / "app_version.py", ROOT / "kitsune_v37.py", ROOT / "runtime_features.py", ROOT / "engine_updates.py", ROOT / "game_diagnostics.py", ROOT / "collect_runtime_notices.py")
+        ROOT / "engine_core.py", ROOT / "app_version.py", ROOT / "kitsune_app.py", ROOT / "runtime_features.py", ROOT / "user_lists.py", ROOT / "engine_updates.py", ROOT / "game_diagnostics.py", ROOT / "collect_runtime_notices.py")
 
     # Keep the elevated entrypoint and all runtime DLLs in protected Program Files.
     # Do not use --onefile for this UAC-elevated program.
@@ -252,7 +252,7 @@ def main():
         "--hidden-import", "pystray._win32",
         "--hidden-import", "win32timezone",
         "--distpath", RELEASE, "--workpath", BUILD / "pyinstaller",
-        "--specpath", BUILD, ROOT / "kitsune_v37.py")
+        "--specpath", BUILD, ROOT / "kitsune_app.py")
     if pe_machine(APP / "Kitsune.exe") != 0x8664:
         raise RuntimeError("Expected an x64 Kitsune.exe.")
     if not (APP / "_internal").is_dir():

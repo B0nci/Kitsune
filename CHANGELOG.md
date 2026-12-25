@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.8.0
+- Add persistent user address lists for all strategies or individual strategies: domains, HTTP(S) URLs, IPv4/IPv6 and CIDR.
+- Validate and deduplicate addresses; search, edit, import/export TXT, and include lists in backup and restore.
+- Search connected engine lists without modifying them, including IP subnet coverage and exclusions; warn before saving duplicate or overlapping addresses (cancel by default).
+- Add a read-only address browser with per-source filtering, cancellable background queries and 300-row pages.
+- Keep the main README in Russian.
+- Retain the Kitsune title-bar icon in all application dialogs after CustomTkinter initialization.
+- Show only the application name and version in the main window title.
+- Make optional dialog-opening animations visible with a 250 ms opacity transition after mapping.
+- Restart the active strategy when its effective lists change; restore the previous list and attempt recovery once on startup failure. Manual stop cancels recovery.
+- Keep bundled and external lists unchanged; preserve local addresses during upgrades and silent uninstall.
+- Preserve SHA-256-identical native engine binaries during upgrade; reject inaccessible or locked different binaries before installation without stopping external WinDivert services.
+- Rename the application entry point to `kitsune_app.py`; version metadata remains in `app_version.py`.
+- Add a CI upgrade test using the exact published 3.7 installer and simulated engine restart/rollback coverage.
+- Owner confirmed the preceding RC5 in normal use; the final build passed automated Windows validation. Network behavior still depends on conditions.
+
 ## 3.7.0
 - Add experimental service profiles, HTTPS probes, bounded automatic strategy testing and recovery.
 - Add extended diagnostics, engine memory monitoring, configuration backup and restore.
