@@ -4,8 +4,6 @@
 
 **Независимый графический лаунчер для Windows**
 
-[Русский](#о-проекте) · [English](#english)
-
 **v3.7.0 · Windows x64**
 
 ### [⬇ Скачать Kitsune (.exe)](https://github.com/B0nci/Kitsune/releases/download/v3.7.0/Kitsune_Setup_v3.7.0.exe)
@@ -28,17 +26,29 @@ Kitsune — независимый Windows-лаунчер на основе Zapr
 
 HTTPS-проверка не гарантирует доступность всех сервисов и игровых серверов.
 
-## Скриншоты / Screenshots
+## Скриншоты версии 3.8.0
 
-![Главное окно / Main window](docs/screenshots/main.webp)
+Предварительный просмотр обновления; текущий публичный релиз — 3.7.0.
 
-### Стратегии / Strategies
+<p align="center">
+  <a href="docs/screenshots/v3.8/main.webp"><img src="docs/screenshots/v3.8/main.webp" alt="Главное окно — ожидание" width="890"></a>
+</p>
 
-![Стратегии / Strategies](docs/screenshots/strategies.webp)
+| Запуск | Активен |
+| :---: | :---: |
+| <a href="docs/screenshots/v3.8/main-starting.webp"><img src="docs/screenshots/v3.8/main-starting.webp" alt="Запуск" width="400"></a> | <a href="docs/screenshots/v3.8/main-active.webp"><img src="docs/screenshots/v3.8/main-active.webp" alt="Активен" width="400"></a> |
 
-### Сервисы и диагностика / Services and diagnostics
+| Диагностика | Сервисы и диагностика |
+| :---: | :---: |
+| <a href="docs/screenshots/v3.8/diagnostics.webp"><img src="docs/screenshots/v3.8/diagnostics.webp" alt="Диагностика" width="400"></a> | <a href="docs/screenshots/v3.8/advanced-diagnostics.webp"><img src="docs/screenshots/v3.8/advanced-diagnostics.webp" alt="Сервисы и диагностика" width="400"></a> |
 
-![Сервисы и диагностика / Services and diagnostics](docs/screenshots/diagnostics.webp)
+| Настройки | Мои адреса |
+| :---: | :---: |
+| <a href="docs/screenshots/v3.8/settings.webp"><img src="docs/screenshots/v3.8/settings.webp" alt="Настройки" width="400"></a> | <a href="docs/screenshots/v3.8/my-addresses.webp"><img src="docs/screenshots/v3.8/my-addresses.webp" alt="Мои адреса" width="400"></a> |
+
+| Все адреса | Игровые соединения |
+| :---: | :---: |
+| <a href="docs/screenshots/v3.8/all-addresses.webp"><img src="docs/screenshots/v3.8/all-addresses.webp" alt="Все адреса" width="400"></a> | <a href="docs/screenshots/v3.8/game-connections.webp"><img src="docs/screenshots/v3.8/game-connections.webp" alt="Игровые соединения" width="400"></a> |
 
 ## Установка
 
@@ -68,14 +78,3 @@ Kitsune — независимый неофициальный проект.
 
 Сведения о проверках и происхождении компонентов: [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
-## English
-
-Kitsune is an independent Windows GUI launcher based on Zapret 2 with a custom winws2 fork, strategy management, service profiles, diagnostics, backup and rollback.
-
-**[Download the Windows x64 installer](https://github.com/B0nci/Kitsune/releases/latest)**. The full installer includes the engine; Python and separate engine installation are not required.
-
-Original engine: [bol-van](https://github.com/bol-van/zapret2). Windows distribution, presets and base IP/domain lists: [Flowseal](https://github.com/Flowseal/zapret-discord-youtube).
-
-**[B0nci](https://github.com/B0nci)** — creator and developer of Kitsune.
-
-See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and [release checklist](RELEASE_CHECKLIST.md).
