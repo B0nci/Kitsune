@@ -1,5 +1,6 @@
 """Local, hash-verified updates of the owned engine only; no downloads or execution."""
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -43,16 +44,16 @@ def recover_interrupted_update(app_dir):
     if swap.exists():
         if current.exists() and previous.exists():
             raise ValueError('Неоднозначное состояние обновления; требуется ручная проверка')
-        engine_core.check_engine(swap)
+        check_recovery_engine(swap)
         if not current.exists():
             # Current was moved aside, but rollback did not install previous yet.
             swap.rename(current)
             return 'Восстановлен движок после прерванного отката.'
-        engine_core.check_engine(current)
+        check_recovery_engine(current)
         swap.rename(previous)
         return 'Завершено сохранение резервной версии после прерванного отката.'
     if not current.exists() and previous.exists():
-        engine_core.check_engine(previous)
+        check_recovery_engine(previous)
         previous.rename(current)
         return 'Восстановлен движок после прерванного обновления.'
     return ''
@@ -121,6 +122,52 @@ def check_candidate(root):
                 raise ValueError(f'Ожидается Windows x64: {name}')
 
 
+INTEGRITY_FILE = ".kitsune-integrity.json"
+
+
+def engine_hashes(root):
+    paths = [name for name in engine_core.REQUIRED if not name.startswith("lists/")]
+    paths.extend(f"bin/{name}" for name in engine_core.blob_names(root / "lua" / "blobs.lua"))
+    hashes = {}
+    for name in paths:
+        path = root / name
+        if is_link(path) or is_link(path.parent):
+            raise ValueError(f"Недопустимая ссылка в движке: {name}")
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        hashes[name] = digest.hexdigest()
+    return hashes
+
+
+def write_engine_integrity(root, destination=None):
+    hashes = engine_hashes(root)
+    engine_core.atomic_write(destination or root / INTEGRITY_FILE,
+                             json.dumps(hashes, sort_keys=True).encode("ascii"))
+
+
+def verify_engine_integrity(root):
+    manifest = root / INTEGRITY_FILE
+    if not os.path.lexists(manifest):
+        return False
+    if is_link(manifest) or manifest.stat().st_size > 256_000:
+        raise ValueError("Недопустимый файл контрольных сумм движка.")
+    expected = json.loads(manifest.read_text(encoding="ascii"))
+    actual = engine_hashes(root)
+    if not isinstance(expected, dict) or set(expected) != set(actual):
+        raise ValueError("Список файлов движка отличается от контрольного.")
+    mismatches = [name for name, digest in actual.items() if expected[name] != digest]
+    if mismatches:
+        raise ValueError("Контрольные суммы движка не совпадают: " + ", ".join(mismatches))
+    return True
+
+
+def check_recovery_engine(root):
+    engine_core.check_engine(root)
+    verify_engine_integrity(root)
+
+
 def stage_archive(archive, sha256, stage):
     if not re.fullmatch(r'[0-9a-fA-F]{64}', sha256):
         raise ValueError('Укажите SHA-256 из доверенного источника')
@@ -167,6 +214,8 @@ def install_update(app_dir, archive, sha256):
         candidate = stage_archive(archive, sha256, Path(work))
         preserve_settings(current, candidate)
         check_candidate(candidate)
+        write_engine_integrity(candidate)
+        verify_engine_integrity(candidate)
         current.rename(previous)
         try:
             candidate.rename(current)
@@ -179,7 +228,7 @@ def rollback(app_dir):
     parent, current, previous = roots(app_dir)
     if not previous.is_dir():
         raise ValueError('Резервная версия движка не найдена')
-    engine_core.check_engine(previous)
+    check_recovery_engine(previous)
     # Fail closed if an earlier interrupted swap needs manual recovery.
     swap = parent / '.kitsune-engine-swap'
     if os.path.lexists(swap):

@@ -672,6 +672,7 @@ class KitsuneApp(legacy.EliteLauncher):
         self.flat_button(updates, 'Обновить из ZIP', self.request_engine_update).pack(side='left', fill='x', expand=True, padx=(0, 4))
         self.flat_button(updates, 'Откат движка', self.request_engine_rollback).pack(side='left', fill='x', expand=True, padx=(0, 4))
         self.flat_button(updates, 'Версия ядра', self.request_native_identity).pack(side='left', fill='x', expand=True)
+        self.flat_button(outer, 'Проверить целостность движка', self.request_engine_integrity).pack(fill='x', pady=4)
         self.flat_button(outer, 'Диагностика игрового процесса', self.open_game_diagnostics).pack(fill='x', pady=4)
         self.refresh_profile()
         self.update_metrics()
@@ -912,7 +913,7 @@ class KitsuneApp(legacy.EliteLauncher):
         if self.testing is None:
             return
         self.testing = None
-        if self.group.job is not None and not self.closing and self.app_state is not State.STOPPING:
+        if not self.closing and (self.pending is not None or (self.group.job is not None and self.app_state is not State.STOPPING)):
             super().stop_bat()
         self.result('Автоподбор отменён.')
 
@@ -1113,7 +1114,7 @@ class KitsuneApp(legacy.EliteLauncher):
         box.configure(state='disabled')
 
     def request_native_identity(self):
-        if self.identity_busy or self.engine_operation or self.group.job is not None or self.testing:
+        if self.identity_busy or self.engine_operation or self.pending is not None or self.group.job is not None or self.testing:
             self.result('Сначала останови движок и заверши текущие операции.')
             return
         if legacy.BASE_DIR.resolve() != (legacy.APP_DIR / 'engine').resolve():
@@ -1141,7 +1142,7 @@ class KitsuneApp(legacy.EliteLauncher):
         threading.Thread(target=worker, daemon=True).start()
 
     def can_change_engine(self):
-        if self.engine_operation or self.identity_busy or self.testing or self.group.job is not None or self.closing or self.alive(self.engine_settings_dialog):
+        if self.engine_operation or self.identity_busy or self.testing or self.pending is not None or self.group.job is not None or self.closing or self.alive(self.engine_settings_dialog):
             self.result('Сначала останови движок и заверши текущие операции.')
             return False
         if legacy.BASE_DIR.resolve() != (legacy.APP_DIR / 'engine').resolve():
@@ -1156,6 +1157,20 @@ class KitsuneApp(legacy.EliteLauncher):
             self.result(str(error))
             return False
         return True
+
+    def request_engine_integrity(self):
+        if self.engine_operation or self.identity_busy:
+            self.result('Дождись завершения текущей проверки.')
+            return
+
+        def verify():
+            root = legacy.BASE_DIR
+            engine_updates.check_candidate(root)
+            if engine_updates.verify_engine_integrity(root):
+                return 'Проверка пройдена: структура, Windows x64 и SHA-256 файлов движка.'
+            return 'Структура и Windows x64 проверены. Контрольные суммы для этой установки отсутствуют.'
+
+        self.run_engine_operation(verify)
 
     def request_engine_update(self):
         if not self.can_change_engine():
@@ -1183,8 +1198,7 @@ class KitsuneApp(legacy.EliteLauncher):
         self.result('Обработка движка… не закрывай Kitsune.')
         def worker():
             try:
-                action(*args)
-                result = 'Операция завершена. Проверь запуск движка.'
+                result = action(*args) or 'Операция завершена. Проверь запуск движка.'
             except Exception as error:
                 legacy.logger.exception('Engine update/rollback failed')
                 result = str(error)

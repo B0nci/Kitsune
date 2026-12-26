@@ -2,11 +2,45 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from runtime_features import (ProbeResult, RestartBudget, best_strategy, diagnose,
                               save_profiles, load_profiles, backup_settings, restore_settings,
-                              load_history, record_history, decode_native_info)
+                              load_history, record_history, decode_native_info,
+                              redact_user_profile, save_diagnostic_report)
 
 class RuntimeFeaturesTests(unittest.TestCase):
+    def test_redact_windows_profile_path_variants(self):
+        profile = r"C:\Users\Sample User"
+        variants = (
+            r"c:\USERS\sample user\AppData",
+            r"C:/Users/Sample User/AppData",
+            r"C:\\Users\\Sample User\\AppData",
+            r"C:\Users\Sample User.Other\AppData",
+        )
+        with patch.dict("os.environ", {"USERPROFILE": profile}):
+            report = redact_user_profile("\n".join(variants))
+        self.assertEqual(report.count("<USERPROFILE>"), 3)
+        self.assertIn(variants[-1], report)
+
+    def test_share_report_preserves_timeline_without_log_details(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher, engine, report = (root / name for name in ('launcher.log', 'engine.log', 'report.txt'))
+            launcher.write_text(
+                '2026-01-02 12:00:00,000 | INFO | State: ERROR | private.example 192.0.2.1\n',
+                encoding='utf-8',
+            )
+            engine.write_text(
+                '--- 2026-01-02T12:00:00 | secret.bat ---\nprivate.example\n',
+                encoding='utf-8',
+            )
+            save_diagnostic_report(report, 'Kitsune', launcher, engine, share=True)
+            result = report.read_text(encoding='utf-8-sig')
+            self.assertIn('2026-01-02 12:00:00 · Ошибка', result)
+            self.assertIn('2026-01-02T12:00:00', result)
+            for value in ('private.example', '192.0.2.1', 'secret.bat'):
+                self.assertNotIn(value, result)
+
     def test_best_strategy(self):
         self.assertEqual(best_strategy([('a', ProbeResult(403, 1)), ('b', ProbeResult(200, 30)), ('c', ProbeResult(200, 10))]), 'c')
         self.assertIsNone(best_strategy([('a', ProbeResult(None, None, 'timeout'))]))

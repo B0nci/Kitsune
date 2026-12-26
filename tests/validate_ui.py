@@ -42,6 +42,9 @@ class FakeProcessGroup:
         self.job = object()
         self.running = True
 
+    def request_stop(self):
+        return False
+
     def terminate(self):
         self.running = False
 
@@ -66,7 +69,8 @@ def validate_restart(app, first, second):
     app.group = fake
     app.preferences = legacy.StrategyPreferences(Path(legacy.LOG_DIR) / 'test-preferences.json')
     try:
-        with patch.object(legacy, 'validate_engine', return_value=None), \
+        with patch.object(legacy, 'SWITCH_PAUSE', 0), \
+                patch.object(legacy, 'validate_engine', return_value=None), \
                 patch.object(legacy, 'external_conflicts', return_value=[]):
             app.launch(Path(first))
             app.monitor()
@@ -75,6 +79,8 @@ def validate_restart(app, first, second):
             app.rules_entry.insert(0, 'new.example')
             app.apply_user_addresses()
             assert app.app_state is state.STOPPING and app.pending == Path(first)
+            app.monitor()
+            assert app.app_state is state.STOPPING and app.group.job is None
             app.monitor()
             assert app.app_state is state.STARTING
             app.monitor()
@@ -95,6 +101,7 @@ def validate_restart(app, first, second):
             app.rules_entry.insert(0, 'failed.example')
             app.apply_user_addresses()
             app.monitor()
+            app.monitor()
             assert app.app_state is state.ERROR and app.rules_apply is None
             assert user_lists.load(legacy.LOG_DIR) == previous
             assert app.rules_recovery_after is not None
@@ -110,6 +117,7 @@ def validate_restart(app, first, second):
             fake.fail_next = True
             app.rules_entry.insert(0, 'fail-again.example')
             app.apply_user_addresses()
+            app.monitor()
             app.monitor()
             assert app.app_state is state.ERROR and app.rules_recovery_after is not None
             app.stop_bat()
@@ -305,9 +313,39 @@ def validate_address_view(app):
     print('PASS: all addresses window, 300-row pagination, live filter, source labels and close')
 
 
+def validate_first_start_report(app):
+    root = Path(legacy.LOG_DIR)
+    preferences = root / 'missing-preferences.json'
+    launcher_log = root / 'first-launcher.log'
+    engine_log = root / 'first-engine.log'
+    report = root / 'first-report.txt'
+    with patch.object(legacy.logger, 'info') as info, patch.object(legacy.logger, 'warning') as warning:
+        prefs = legacy.StrategyPreferences(preferences)
+        assert prefs.settings == legacy.DEFAULT_SETTINGS
+        assert not preferences.exists()
+        info.assert_called_once_with("Preferences file not found; using defaults")
+        warning.assert_not_called()
+    with patch.object(legacy, 'LOG_PATH', launcher_log), \
+            patch.object(legacy, 'ENGINE_LOG_PATH', engine_log), \
+            patch.object(legacy.messagebox, 'askokcancel', return_value=True) as confirm, \
+            patch.object(legacy.messagebox, 'showinfo'), \
+            patch.object(legacy.filedialog, 'asksaveasfilename', return_value=str(report)):
+        for engine_exists, expected in ((False, '(файл отсутствует)'), (True, '(журнал пуст)')):
+            if engine_exists:
+                engine_log.touch()
+            app.open_diagnostics()
+            app.save_diagnostic_report()
+            contents = report.read_text(encoding='utf-8-sig')
+            assert 'IP-адреса' in contents
+            assert '=== Последние запуски движка ===\n(нет записей о запусках)' in contents
+            assert f'=== {engine_log.name} ===\n{expected}' in contents
+            assert 'IP-адреса' in confirm.call_args.args[1]
+    app.close_simple_dialog('diagnostic_dialog')
+
+
 def validate():
     app = KitsuneApp()
-    assert app.title() == legacy.APP_TITLE == "Kitsune — v3.8.0"
+    assert app.title() == legacy.APP_TITLE == f"Kitsune — v{legacy.VERSION}"
     original_engine = legacy.BASE_DIR
     fixture = Path(legacy.LOG_DIR) / 'lookup-fixture'
     lists = fixture / 'lists'
@@ -319,6 +357,7 @@ def validate():
     legacy.BASE_DIR = fixture
     try:
         app.update_idletasks()
+        validate_first_start_report(app)
         validate_dialog_fade(app)
         legacy.BASE_DIR = original_engine
         app.open_strategy_picker()

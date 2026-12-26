@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.9.0
+- Manage the owned engine with a Windows Job Object. Wait briefly between strategies and retry an early DLL initialization failure once.
+- Verify installed engine files against SHA-256 baselines, including before restoring a backup when a baseline is available.
+- Export launcher and engine logs, rotations, and state history into one UTF-8 report. Mask Windows profile paths and reduce repetitive list messages.
+- Export a separate report containing state and launch times without raw logs, strategy names or error messages.
+- Use default preferences at first launch without logging a traceback.
+
 ## 3.8.0
 - Add persistent user address lists for all strategies or individual strategies: domains, HTTP(S) URLs, IPv4/IPv6 and CIDR.
 - Validate and deduplicate addresses; search, edit, import/export TXT, and include lists in backup and restore.

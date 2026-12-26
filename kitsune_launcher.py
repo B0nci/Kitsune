@@ -23,6 +23,7 @@ import tempfile
 import time
 from enum import Enum
 from pathlib import Path
+import runtime_features
 from tkinter import messagebox, filedialog
 from strategy_catalog import STRATEGY_COMMANDS
 from app_version import VERSION
@@ -98,6 +99,10 @@ SAFE_NAME = re.compile(r"[\w .()\-]+\.bat", re.IGNORECASE)
 POLL_MS = 500
 START_TIMEOUT = 45
 STOP_TIMEOUT = 10
+SWITCH_PAUSE = 0.35
+DLL_RETRY_PAUSE = 0.65
+DLL_RETRY_WINDOW = 2.0
+STATUS_DLL_INIT_FAILED = 0xC0000142
 
 
 def configure_logging():
@@ -327,6 +332,8 @@ class StrategyPreferences:
                         "name": entry["name"], "time": stamp,
                         "result": str(entry.get("result", "Неизвестно"))[:90],
                     })
+        except FileNotFoundError:
+            logger.info("Preferences file not found; using defaults")
         except (OSError, ValueError, TypeError):
             logger.warning("Preferences could not be read; using defaults", exc_info=True)
 
@@ -724,7 +731,7 @@ class ProcessGroup:
             if process is not None:
                 process.Close()
 
-    def failure_message(self, fallback):
+    def exit_code(self):
         code = None
         if self.process is not None:
             try:
@@ -733,6 +740,10 @@ class ProcessGroup:
                     code = status
             except Exception:
                 logger.exception("Could not read engine exit code")
+        return code
+
+    def failure_message(self, fallback):
+        code = self.exit_code()
         try:
             with ENGINE_LOG_PATH.open("rb") as stream:
                 stream.seek(0, 2)
@@ -1132,6 +1143,10 @@ class ExtraPanels:
                      text_color=self.PAPER).pack(side="left")
         self.flat_button(header, "Обновить", lambda: self.refresh_diagnostics(True),
                          width=105).pack(side="right")
+        self.flat_button(header, "Сохранить отчёт", self.save_diagnostic_report,
+                         width=155).pack(side="right", padx=(0, 6))
+        self.flat_button(header, "Отчёт для отправки", lambda: self.save_diagnostic_report(share=True),
+                         width=155).pack(side="right", padx=(0, 6))
         self.diag_summary = ctk.CTkLabel(outer, text="", text_color=self.SOFT,
             font=self.font_normal, fg_color="#1b1b1b", corner_radius=0,
             anchor="w", justify="left", wraplength=630)
@@ -1239,6 +1254,44 @@ class ExtraPanels:
         self.probe_label.configure(text=text, text_color=color)
         self.probe_button.configure(state="disabled" if self.probe_running else "normal")
 
+    def save_diagnostic_report(self, *, share=False):
+        dialog = self.diagnostic_dialog
+        if not share and not messagebox.askokcancel(
+            APP_NAME,
+            "Путь к профилю Windows скрывается. В отчёте могут остаться другие пути, "
+            "домены и IP-адреса. Проверьте файл перед отправкой.",
+            parent=dialog,
+        ):
+            return
+        now = datetime.now().astimezone()
+        destination = filedialog.asksaveasfilename(
+            parent=dialog, title="Сохранить отчёт диагностики",
+            initialfile=f'Kitsune-{APP_VERSION}-{"share" if share else "diagnostics"}-{now:%Y%m%d-%H%M%S}.txt',
+            defaultextension=".txt", filetypes=[("Текстовый отчёт", "*.txt")],
+        )
+        if not destination:
+            return
+        try:
+            self.refresh_diagnostics(True)
+            summary = (
+                f"Отчёт диагностики Kitsune · {now.isoformat(timespec='seconds')}\n"
+                f"{self.diag_summary.cget('text')}\n"
+                f"HTTPS: {self.probe_label.cget('text') or 'не проверялся'}"
+            )
+            if share:
+                summary = (
+                    f"Отчёт диагностики Kitsune v{APP_VERSION} · {now.isoformat(timespec='seconds')}\n"
+                    f"Состояние: {self.app_state.value[0]}\n"
+                    f"HTTPS: {self.probe_result[0]}"
+                )
+            runtime_features.save_diagnostic_report(
+                destination, summary, LOG_PATH, ENGINE_LOG_PATH, share=share,
+            )
+        except (OSError, ValueError) as error:
+            messagebox.showerror(APP_NAME, str(error), parent=dialog)
+        else:
+            messagebox.showinfo(APP_NAME, f"Отчёт сохранён.\n{destination}", parent=dialog)
+
     def open_log(self):
         try:
             path = ENGINE_LOG_PATH if self.diag_log_source == "engine" else LOG_PATH
@@ -1299,6 +1352,7 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         self.app_state = State.IDLE
         self.deadline = 0
         self.pending = None
+        self.dll_retry_used = False
         self.closing = False
         self.closed = False
         self.uninstall_path = None
@@ -2025,7 +2079,7 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
             logger.exception("Launcher operation failed")
             self.set_state(State.ERROR, str(error))
 
-    def launch(self, bat):
+    def launch(self, bat, *, retry=False):
         if bat.name not in STRATEGY_COMMANDS or bat.name in self.preferences.hidden:
             raise ValueError("Пресет недоступен")
         validate_engine()
@@ -2033,6 +2087,7 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         if conflicts:
             raise RuntimeError("Внешний конфликт: " + "; ".join(conflicts))
 
+        self.dll_retry_used = retry
         self.current_preset = bat.name
         self.target = None
         self.active_since = None
@@ -2069,10 +2124,25 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
             self.destroy_app()
             return
 
-        bat, self.pending = self.pending, None
-        self.set_state(State.IDLE)
-        if bat is not None:
-            self.launch(bat)
+        if self.pending is None:
+            self.set_state(State.IDLE)
+        else:
+            self.deadline = time.monotonic() + SWITCH_PAUSE
+
+    def retry_dll_start(self, pids):
+        if (pids or self.dll_retry_used or self.closing or self.current_preset is None
+                or time.monotonic() >= self.deadline - START_TIMEOUT + DLL_RETRY_WINDOW):
+            return False
+        code = self.group.exit_code()
+        if code is None or code & 0xFFFFFFFF != STATUS_DLL_INIT_FAILED:
+            return False
+        self.group.close()
+        self.pending = Path(self.current_preset)
+        self.target = self.active_since = None
+        self.deadline = time.monotonic() + DLL_RETRY_PAUSE
+        logger.warning("Engine startup returned 0xC0000142; scheduling one retry")
+        self.set_state(State.STARTING, "Повтор запуска после ошибки 0xC0000142…")
+        return True
 
     def monitor(self):
         try:
@@ -2089,7 +2159,10 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
                         self.refresh_runtime()
                 except Exception:
                     logger.exception("Conflict scan failed")
-            if self.group.job is not None:
+            if self.group.job is None and self.pending is not None and time.monotonic() >= self.deadline:
+                bat, self.pending = self.pending, None
+                self.launch(bat, retry=self.app_state is State.STARTING)
+            elif self.group.job is not None:
                 pids = self.group.pids()
 
                 if self.app_state == State.STOPPING:
@@ -2104,6 +2177,8 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
                         self.active_since = time.monotonic()
                         self.set_state(State.ACTIVE)
                     elif not pids or time.monotonic() >= self.deadline:
+                        if self.retry_dll_start(pids):
+                            return
                         detail = self.group.failure_message("winws не запустился.")
                         self.group.close()
                         self.current_preset = None
@@ -2112,6 +2187,8 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
                 elif self.app_state == State.ACTIVE:
                     self.target = self.group.target_info(pids)
                     if not self.target:
+                        if self.retry_dll_start(pids):
+                            return
                         detail = self.group.failure_message("winws завершился вне команды остановки.")
                         self.group.close()
                         self.current_preset = self.active_since = None

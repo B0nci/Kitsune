@@ -6,13 +6,13 @@
 
 **Независимый графический лаунчер для Windows**
 
-[![Версия v3.8.0](https://img.shields.io/badge/версия-v3.8.0-6753a5)](https://github.com/B0nci/Kitsune/releases/tag/v3.8.0)
+[![Версия v3.9.0](https://img.shields.io/badge/версия-v3.9.0-6753a5)](https://github.com/B0nci/Kitsune/releases/tag/v3.9.0)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-2675bf)
 [![Лицензия MIT](https://img.shields.io/badge/лицензия-MIT-437c5b)](LICENSE)
 
-### [Скачать Kitsune v3.8.0 для Windows (.exe)](https://github.com/B0nci/Kitsune/releases/download/v3.8.0/Kitsune_Setup_v3.8.0.exe)
+### [Скачать Kitsune v3.9.0 для Windows (.exe)](https://github.com/B0nci/Kitsune/releases/download/v3.9.0/Kitsune_Setup_v3.9.0.exe)
 
-[Последняя версия](https://github.com/B0nci/Kitsune/releases/latest) · [SHA-256](https://github.com/B0nci/Kitsune/releases/download/v3.8.0/Kitsune_Setup_v3.8.0.exe.sha256) · [История изменений](CHANGELOG.md)
+[Последняя версия](https://github.com/B0nci/Kitsune/releases/latest) · [SHA-256](https://github.com/B0nci/Kitsune/releases/download/v3.9.0/Kitsune_Setup_v3.9.0.exe.sha256) · [История изменений](CHANGELOG.md)
 
 [Возможности](#возможности) · [Установка](#установка) · [Скриншоты](#скриншоты) · [Ограничения](#ограничения) · [План развития](#план-развития)
 
@@ -30,8 +30,11 @@ Kitsune — независимый Windows-лаунчер на основе Zapr
 - Автоперезапуск при сбое, резервное копирование, локальное обновление движка и откат.
 - Пользовательские адреса: общий список и отдельные списки стратегий, импорт/экспорт TXT, сохранение при обновлении.
 - Установщик с выбором каталога и штатным удалением.
+- Проверка целостности встроенного движка, полный текстовый отчёт и сокращённый отчёт для отправки.
 
 ## Скриншоты
+
+Интерфейс версии 3.8.
 
 <p align="center">
   <a href="docs/screenshots/v3.8/main.webp"><img src="docs/screenshots/v3.8/main.webp" alt="Главное окно — ожидание" width="890"></a>

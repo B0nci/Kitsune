@@ -1,12 +1,105 @@
 """Kitsune 3.7 runtime helpers; no privileged process calls in this module."""
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
+import re
 import time
 import urllib.error
 import urllib.request
 
 from engine_core import atomic_write
+
+def redact_user_profile(text):
+    profiles = {str(Path.home()), os.environ.get("USERPROFILE", "")}
+    for profile in sorted(profiles - {""}, key=len, reverse=True):
+        parts = re.split(r"[/\\]+", profile.rstrip("/\\"))
+        if len(parts) < 2:
+            continue
+        pattern = r"[/\\]+".join(map(re.escape, parts))
+        text = re.sub(pattern + r"(?=$|[/\\\s'\"…])", "<USERPROFILE>", text, flags=re.IGNORECASE)
+    return text
+
+
+def compact_engine_log(content):
+    """Collapse repeat list-loading messages, retaining every launch and other output."""
+    pattern = re.compile(
+        r"^Loading (?:hostlist|ipset) /lists/[^\n]+\n"
+        r"loading plain text list\n"
+        r"Loaded \d+ (?:hosts|ip/subnets) from /lists/[^\n]+$",
+        re.MULTILINE,
+    )
+    seen = set()
+
+    def replace_repeat(match):
+        block = match.group()
+        if block in seen:
+            return f"[Повтор загрузки списка: {block.splitlines()[0].split('/lists/', 1)[1]}]"
+        seen.add(block)
+        return block
+
+    return pattern.sub(replace_repeat, content)
+
+
+def save_diagnostic_report(destination, summary, launcher_log, engine_log, *, share=False):
+    """Export the current logs and retained rotations in chronological order."""
+    destination = Path(destination)
+    logs = (
+        launcher_log.with_suffix(".log.2"),
+        launcher_log.with_suffix(".log.1"),
+        launcher_log,
+        engine_log.with_suffix(".log.1"),
+        engine_log,
+    )
+    if any(destination.resolve() == log.resolve() for log in logs):
+        raise ValueError("Выберите отдельный файл для отчёта.")
+
+    sections = [
+        summary,
+        "Приватность: путь к профилю Windows скрывается. Домены, IP-адреса "
+        "и другие локальные пути могут остаться. Проверьте отчёт перед публикацией.",
+    ]
+    engine_launches = []
+    states = []
+    for log in logs:
+        try:
+            content = log.read_text(encoding="utf-8", errors="replace")
+            if not content.strip():
+                content = "(журнал пуст)"
+        except FileNotFoundError:
+            content = "(файл отсутствует)"
+        except OSError as error:
+            content = f"(журнал недоступен: {error.strerror})"
+        if log in logs[:3]:
+            states.extend(re.findall(
+                r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d{3} \| INFO \| "
+                r"State: (IDLE|STARTING|ACTIVE|STOPPING|ERROR) \|",
+                content, re.MULTILINE,
+            ))
+        if log in logs[-2:]:
+            starts = re.findall(r"^--- \d{4}-\d{2}-\d{2}T[^\n]+ ---$", content, re.MULTILINE)
+            engine_launches.extend(starts)
+            content = compact_engine_log(content)
+        sections.append(f"=== {log.name} ===\n{content.rstrip()}")
+    recent = "\n".join(engine_launches[-10:]) or "(нет записей о запусках)"
+    sections.insert(2, "=== Последние запуски движка ===\n" + recent)
+    labels = {"IDLE": "Ожидание", "STARTING": "Запуск", "ACTIVE": "Активен",
+              "STOPPING": "Остановка", "ERROR": "Ошибка"}
+    timeline = "\n".join(f"{stamp} · {labels[state]}" for stamp, state in states[-50:])
+    timeline = "=== Хронология состояния ===\n" + (timeline or "(нет записей)")
+    if share:
+        timestamps = [entry.split(" | ", 1)[0][4:] for entry in engine_launches[-10:]]
+        timestamps = [stamp for stamp in timestamps if re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", stamp
+        )]
+        sections = [summary, "Отчёт для отправки. Включены только сводка, "
+                    "время запусков и состояния лаунчера.", timeline,
+                    "=== Последние запуски движка ===\n" + ("\n".join(timestamps) or "(нет записей о запусках)")]
+    else:
+        sections.insert(2, timeline)
+    report = redact_user_profile("\n\n".join(sections) + "\n")
+    atomic_write(destination, report.encode("utf-8-sig"))
+
 
 SERVICES = {
     "YouTube": "https://www.youtube.com/",

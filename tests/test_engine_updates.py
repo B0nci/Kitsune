@@ -41,9 +41,25 @@ class EngineUpdateTests(unittest.TestCase):
             self.assertEqual((root / 'engine/bin/winws2.exe').read_bytes(), fake_pe(b'old'))
             updates.install_update(root, archive, sha)
             self.assertEqual((root / 'engine/bin/winws2.exe').read_bytes(), fake_pe(b'new'))
+            self.assertTrue(updates.verify_engine_integrity(root / "engine"))
             self.assertEqual(settings.read_text(), 'mode=disabled')
             updates.rollback(root)
             self.assertEqual((root / 'engine/bin/winws2.exe').read_bytes(), fake_pe(b'old'))
+
+    def test_integrity_blocks_recovery_of_modified_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            previous = root / '.kitsune-engine-previous'
+            self.fixture(previous, b'old')
+            updates.write_engine_integrity(previous)
+            self.assertTrue(updates.verify_engine_integrity(previous))
+            (previous / 'lists/list-general.txt').write_text('custom', encoding='utf-8')
+            self.assertTrue(updates.verify_engine_integrity(previous))
+            (previous / 'bin/winws2.exe').write_bytes(fake_pe(b'changed'))
+            with self.assertRaisesRegex(ValueError, 'winws2.exe'):
+                updates.recover_interrupted_update(root)
+            self.assertTrue(previous.is_dir())
+            self.assertFalse((root / 'engine').exists())
 
     def test_unsafe_archive(self):
         with tempfile.TemporaryDirectory() as d:

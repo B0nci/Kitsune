@@ -5,6 +5,7 @@ import importlib.metadata
 import hashlib
 import json
 from app_version import VERSION, FILE_VERSION
+from engine_updates import INTEGRITY_FILE, write_engine_integrity
 import os
 from pathlib import Path
 import platform
@@ -263,6 +264,9 @@ def main():
     shutil.copy2(ROOT / "native/UPSTREAM_LICENSE.txt", APP / "WINWS2_UPSTREAM_LICENSE.txt")
     shutil.copy2(ROOT / "native/LUAJIT_COPYRIGHT.txt", APP / "LUAJIT_COPYRIGHT.txt")
     if not EXTERNAL:
+        bundled = APP / "engine"
+        bundled.mkdir(exist_ok=True)
+        write_engine_integrity(ROOT / "engine", bundled / INTEGRITY_FILE)
         shutil.copy2(ROOT / "native/WINDIVERT_LICENSE_REFERENCE.txt", APP / "WINDIVERT_LICENSE_REFERENCE.txt")
         shutil.copytree(ROOT / "native" / "cygwin", APP / "Cygwin-licenses", dirs_exist_ok=True)
     run(python, ROOT / "collect_runtime_notices.py", APP / "runtime-notices")
