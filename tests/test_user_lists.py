@@ -93,7 +93,7 @@ class UserListsTests(unittest.TestCase):
                 (lists / name).write_text(value, encoding='utf-8')
             entries = user_lists.parse('https://youtube.com/watch\nchild.parent.example\n'
                                        'wild.example\nx.wild.example\n192.0.2.9\n'
-                                       '192.0.3.1\n2001:db8:1::/48\nexcluded.example\n')
+                                       '198.51.100.1\n2001:db8:1::/48\nexcluded.example\n')
             found, unavailable = user_lists.lookup_existing(root / 'engine', root / 'data', entries)
             self.assertEqual(unavailable, [])
             self.assertEqual([x.source for x in found[('domain', 'youtube.com')]], ['list-google.txt'])
@@ -103,7 +103,7 @@ class UserListsTests(unittest.TestCase):
             self.assertEqual({x.source for x in found[('ip', '192.0.2.9')]},
                              {'ipset-all.txt', 'ipset-exclude.txt'})
             self.assertTrue(any(x.excluded for x in found[('ip', '192.0.2.9')]))
-            self.assertNotIn(('ip', '192.0.3.1'), found)
+            self.assertNotIn(('ip', '198.51.100.1'), found)
             self.assertIn(('ip', '2001:db8:1::/48'), found)
             self.assertTrue(found[('domain', 'excluded.example')][0].excluded)
             self.assertEqual({p.name: p.read_text() for p in lists.iterdir()}, data)
