@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.9.5 Final (pre-release)
+- Let users select and confirm one archived engine directory for cleanup in advanced diagnostics.
+- Require a successful start of the current bundled engine, verify current and rollback copies before cleanup and reject linked or replaced archives.
+
+## 3.9.4 (development milestone)
+- Limit diagnostic event history and encode full report sections separately to reduce peak memory.
+- Record time to first visible window, idle CPU and working set on the Windows runner.
+
+## 3.9.3 (development milestone)
+- Require a per-launch readiness signal and handle interrupted starts, shutdown and monitor errors.
+- Bound engine logs, keep manual HTTPS checks and remove automatic strategy ranking.
+- Unify window captions and fade timing, and test navigation in the installed application.
+
+## 3.9.2 (development milestone)
+- Save diagnostic reports on a worker thread and prevent overlapping exports.
+- Separate process state from timestamped HTTPS results and reject stale responses.
+- Fit settings and diagnostics to the working area with vertical scrolling.
+
+## 3.9.1 (development milestone)
+- Verify the checksums of pinned build inputs.
+- Allow consecutive engine updates, refresh repaired installations and cancel queued launches.
+- Keep the last working address list through early startup failures and retries.
+- Restore missing settings explicitly, handle legacy encodings and roll back partial configuration writes.
+- Clear service profiles and history when requested during interactive uninstall.
+
 ## 3.9.0
 - Manage the owned engine with a Windows Job Object. Wait briefly between strategies and retry an early DLL initialization failure once.
 - Verify installed engine files against SHA-256 baselines, including before restoring a backup when a baseline is available.

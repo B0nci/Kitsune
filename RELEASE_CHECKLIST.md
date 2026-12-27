@@ -1,4 +1,18 @@
-# Release gate — Kitsune v3.8.0
+# Kitsune 3.9.5 Final · pre-release
+
+- [x] Windows source checks passed with 47 unit tests and 32 regression scenarios.
+- [x] Native identity and 96 strategy/mode dry runs passed without packet capture.
+- [x] Windows installer checks covered clean installation, upgrades from 3.7.0 and 3.9.0, settings and list retention, locked driver handling and uninstallation.
+- [x] A separate Windows run upgraded the 3.9.3 test installer to the exact 3.9.5 candidate and verified the four installed engine binary hashes and the presence of packaged license notices.
+- [x] The installed launcher opened Strategies, Diagnostics and Settings twice per session across six starts with animations enabled or disabled.
+- [x] Two local ZIP updates, archive selection, cancellation, directory replacement and rollback were exercised with test fixtures. Windows Shell cleanup used a disposable folder.
+- [x] The setup and third-party source archive match their published SHA-256 files. The archive includes the matching Cygwin and WinDivert sources, notices and three native patches.
+- [ ] Complete an end-to-end archive cleanup and rollback with the installed application and a live engine.
+- [ ] Collect compatibility feedback across Windows versions, display scales, networks and sleep/resume cycles.
+
+The public 3.9.0 release remains the stable fallback. The installer and third-party source archive are listed under [3.9.5 assets](https://github.com/B0nci/Kitsune/releases/tag/v3.9.5).
+
+## Historical v3.8.0
 
 - [x] Windows source checks, 96 native strategy/mode dry-runs, UI smoke, dialog icons, optional animation and restart/rollback simulation passed.
 - [x] Clean installation, exact published v3.7.0 upgrade, identical locked driver retention, changed locked driver rejection, configuration/user-list persistence and uninstall passed.

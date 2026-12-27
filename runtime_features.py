@@ -1,4 +1,5 @@
 """Kitsune 3.7 runtime helpers; no privileged process calls in this module."""
+from collections import deque
 from dataclasses import dataclass
 import json
 import os
@@ -8,7 +9,12 @@ import time
 import urllib.error
 import urllib.request
 
-from engine_core import atomic_write
+from engine_core import atomic_write, read_config
+
+def panel_height(preferred, work_pixels, scale):
+    """Leave room for the title bar and borders at the current display scale."""
+    return min(preferred, max(180, int(work_pixels / scale) - 64))
+
 
 def redact_user_profile(text):
     profiles = {str(Path.home()), os.environ.get("USERPROFILE", "")}
@@ -59,11 +65,40 @@ def save_diagnostic_report(destination, summary, launcher_log, engine_log, *, sh
         "Приватность: путь к профилю Windows скрывается. Домены, IP-адреса "
         "и другие локальные пути могут остаться. Проверьте отчёт перед публикацией.",
     ]
-    engine_launches = []
-    states = []
+    state_pattern = re.compile(
+        r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d{3} \| INFO \| "
+        r"State: (IDLE|STARTING|ACTIVE|STOPPING|ERROR) \|", re.MULTILINE)
+    start_pattern = re.compile(r"^--- \d{4}-\d{2}-\d{2}T[^\n]+ ---$", re.MULTILINE)
+    engine_launches = deque(maxlen=10)
+    states = deque(maxlen=50)
+    log_sections = []
+    max_log_bytes = 2_000_000
     for log in logs:
+        if share:
+            # Keep only recent events, never collect raw log sections for sharing.
+            if log in logs[:3]:
+                pattern, events, prefix = state_pattern, states, tuple("0123456789")
+            else:
+                pattern, events, prefix = start_pattern, engine_launches, "--- "
+            try:
+                with log.open("rb") as stream:
+                    stream.seek(max(0, log.stat().st_size - max_log_bytes))
+                    if stream.tell():
+                        stream.readline(max_log_bytes)
+                    for raw in iter(lambda: stream.readline(65536), b""):
+                        line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if line.startswith(prefix):
+                            events.extend(pattern.findall(line))
+            except OSError:
+                pass
+            continue
         try:
-            content = log.read_text(encoding="utf-8", errors="replace")
+            with log.open("rb") as stream:
+                start = max(0, log.stat().st_size - max_log_bytes)
+                stream.seek(start)
+                content = stream.read(max_log_bytes).decode("utf-8", errors="replace")
+            if start:
+                content = "(показан конец журнала)\n" + content.partition("\n")[2]
             if not content.strip():
                 content = "(журнал пуст)"
         except FileNotFoundError:
@@ -71,24 +106,22 @@ def save_diagnostic_report(destination, summary, launcher_log, engine_log, *, sh
         except OSError as error:
             content = f"(журнал недоступен: {error.strerror})"
         if log in logs[:3]:
-            states.extend(re.findall(
-                r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d{3} \| INFO \| "
-                r"State: (IDLE|STARTING|ACTIVE|STOPPING|ERROR) \|",
-                content, re.MULTILINE,
-            ))
+            states.extend(match.groups() for match in state_pattern.finditer(content))
         if log in logs[-2:]:
-            starts = re.findall(r"^--- \d{4}-\d{2}-\d{2}T[^\n]+ ---$", content, re.MULTILINE)
-            engine_launches.extend(starts)
+            engine_launches.extend(match.group() for match in start_pattern.finditer(content))
             content = compact_engine_log(content)
-        sections.append(f"=== {log.name} ===\n{content.rstrip()}")
-    recent = "\n".join(engine_launches[-10:]) or "(нет записей о запусках)"
+        # Encode each section once so the whole report never needs a Unicode copy.
+        section = redact_user_profile(f"=== {log.name} ===\n{content.rstrip()}")
+        log_sections.extend((b"\n\n", section.encode("utf-8")))
+        del content, section
+    recent = "\n".join(engine_launches) or "(нет записей о запусках)"
     sections.insert(2, "=== Последние запуски движка ===\n" + recent)
     labels = {"IDLE": "Ожидание", "STARTING": "Запуск", "ACTIVE": "Активен",
               "STOPPING": "Остановка", "ERROR": "Ошибка"}
-    timeline = "\n".join(f"{stamp} · {labels[state]}" for stamp, state in states[-50:])
+    timeline = "\n".join(f"{stamp} · {labels[state]}" for stamp, state in states)
     timeline = "=== Хронология состояния ===\n" + (timeline or "(нет записей)")
     if share:
-        timestamps = [entry.split(" | ", 1)[0][4:] for entry in engine_launches[-10:]]
+        timestamps = [entry.split(" | ", 1)[0][4:] for entry in engine_launches]
         timestamps = [stamp for stamp in timestamps if re.fullmatch(
             r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", stamp
         )]
@@ -97,8 +130,8 @@ def save_diagnostic_report(destination, summary, launcher_log, engine_log, *, sh
                     "=== Последние запуски движка ===\n" + ("\n".join(timestamps) or "(нет записей о запусках)")]
     else:
         sections.insert(2, timeline)
-    report = redact_user_profile("\n\n".join(sections) + "\n")
-    atomic_write(destination, report.encode("utf-8-sig"))
+    header = redact_user_profile("\n\n".join(sections)).encode("utf-8-sig")
+    atomic_write(destination, b"".join([header, *log_sections, b"\n"]))
 
 
 SERVICES = {
@@ -201,31 +234,71 @@ def save_profiles(path, profiles, allowed):
 def backup_settings(destination, files):
     """Backup only explicitly supplied settings, not executable or Lua files."""
     data = {}
+    missing = []
     for key, path in files.items():
         path = Path(path)
         if path.is_file():
             if path.stat().st_size > 1_000_000:
                 raise ValueError("Файл настроек слишком велик")
-            data[key] = path.read_text(encoding="utf-8")
+            data[key] = (read_config(path) if key in ("game_filter", "youtube_ws")
+                         else path.read_text(encoding="utf-8-sig"))
+        elif path.exists():
+            raise ValueError("Ожидался файл настроек")
+        else:
+            missing.append(key)
     destination = Path(destination)
     if destination.resolve() in {Path(path).resolve() for path in files.values()}:
         raise ValueError("Копия не должна заменять исходные настройки")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(destination, json.dumps({"schema": 1, "files": data}, ensure_ascii=False).encode("utf-8"))
+    document = {"schema": 2, "files": data, "missing": missing}
+    _validate_backup(document, files)
+    payload = json.dumps(document, ensure_ascii=False).encode("utf-8")
+    if len(payload) > 6_000_000:
+        raise ValueError("Резервная копия слишком велика")
+    atomic_write(destination, payload)
 
 
 def restore_settings(source, files):
     source = Path(source)
     if source.stat().st_size > 6_000_000:
         raise ValueError("Резервная копия слишком велика")
-    document = json.loads(source.read_text(encoding="utf-8"))
-    if not isinstance(document, dict) or document.get("schema") != 1:
+    document = json.loads(source.read_text(encoding="utf-8-sig"))
+    data, missing = _validate_backup(document, files)
+    changes = {key: value.encode("utf-8") for key, value in data.items()}
+    changes.update(dict.fromkeys(missing))
+    previous = {}
+    try:
+        for key, value in changes.items():
+            path = Path(files[key])
+            old = path.read_bytes() if path.exists() else None
+            if value is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write(path, value)
+            previous[path] = old
+    except OSError:
+        for path, old in reversed(previous.items()):
+            if old is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write(path, old)
+        raise
+
+
+def _validate_backup(document, files):
+    if not isinstance(document, dict) or document.get("schema") not in (1, 2):
         raise ValueError("Неизвестный формат резервной копии")
     data = document.get("files")
     if not isinstance(data, dict) or not data.keys() <= files.keys():
         raise ValueError("Недопустимый файл в резервной копии")
     if any(not isinstance(value, str) or len(value.encode("utf-8")) > 1_000_000 for value in data.values()):
         raise ValueError("Некорректные данные настроек")
+    missing = document.get("missing") if document["schema"] == 2 else []
+    if (not isinstance(missing, list) or any(not isinstance(k, str) or k not in files or k in data for k in missing)
+            or (document["schema"] == 2 and set(missing) | data.keys() != files.keys())):
+        raise ValueError("Недопустимый перечень отсутствующих настроек")
+    data = {key: value.removeprefix("\ufeff") for key, value in data.items()}
     for key, expected in (('preferences', dict), ('profiles', dict), ('service_history', list)):
         if key in data:
             try:
@@ -234,29 +307,18 @@ def restore_settings(source, files):
                 raise ValueError(f'Некорректный JSON: {key}') from error
             if not isinstance(parsed, expected):
                 raise ValueError(f'Некорректный формат: {key}')
-    if 'user_rules' in data or 'user_strategy_rules' in data:
+    if {'user_rules', 'user_strategy_rules'}.intersection(data.keys() | set(missing)):
         import user_lists
         def rules_text(key):
+            if key in missing:
+                return ''
             if key in data:
                 return data[key]
             return user_lists.read_text(files[key]) if key in files else ''
         common = user_lists.parse(rules_text('user_rules'))
         profiles = user_lists.parse_profiles(rules_text('user_strategy_rules'))
         user_lists.validate_totals(common, profiles)
-    previous = {}
-    try:
-        for key, value in data.items():
-            path = Path(files[key])
-            previous[path] = path.read_bytes() if path.exists() else None
-            path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(path, value.encode("utf-8"))
-    except OSError:
-        for path, old in previous.items():
-            if old is None:
-                path.unlink(missing_ok=True)
-            else:
-                atomic_write(path, old)
-        raise
+    return data, missing
 
 
 def load_history(path):

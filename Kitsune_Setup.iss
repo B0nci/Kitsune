@@ -393,6 +393,10 @@ begin
           if not DeleteFile(SettingsDir + '\user-ips.txt') then Failed := True;
         if FileExists(SettingsDir + '\preferences.json') then
           if not DeleteFile(SettingsDir + '\preferences.json') then Failed := True;
+        if FileExists(SettingsDir + '\profiles.json') then
+          if not DeleteFile(SettingsDir + '\profiles.json') then Failed := True;
+        if FileExists(SettingsDir + '\service-history.json') then
+          if not DeleteFile(SettingsDir + '\service-history.json') then Failed := True;
         if FileExists(SettingsDir + '\launcher.log') then
           if not DeleteFile(SettingsDir + '\launcher.log') then Failed := True;
         if FileExists(SettingsDir + '\launcher.log.1') then

@@ -150,8 +150,18 @@ def save_config(root, game_mode, tcp, udp, ws_mode):
         raise ValueError("Неизвестный режим")
     tcp, udp = normalize_range(tcp), normalize_range(udp)
     utils = Path(root) / "utils"
-    atomic_write(utils / "game_filter.enabled", f"mode={game_mode}\r\ntcp={tcp}\r\nudp={udp}\r\n".encode("ascii"))
-    atomic_write(utils / "youtube_ws.enabled", f"mode={ws_mode}\r\n".encode("ascii"))
+    game = utils / "game_filter.enabled"
+    ws = utils / "youtube_ws.enabled"
+    previous = game.read_bytes() if game.exists() else None
+    atomic_write(game, f"mode={game_mode}\r\ntcp={tcp}\r\nudp={udp}\r\n".encode("ascii"))
+    try:
+        atomic_write(ws, f"mode={ws_mode}\r\n".encode("ascii"))
+    except OSError:
+        if previous is None:
+            game.unlink(missing_ok=True)
+        else:
+            atomic_write(game, previous)
+        raise
 
 
 def create_if_missing(path, data):

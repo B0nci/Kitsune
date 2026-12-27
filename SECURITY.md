@@ -1,3 +1,5 @@
-# Security
+# Безопасность
 
-Report suspected vulnerabilities directly to the repository owner; avoid posting sensitive logs or personal information publicly. This project launches an elevated Windows process and network driver. Automated Windows smoke checks and owner network testing passed. Only install reviewed binaries from the official repository.
+Kitsune запускается с правами администратора. Загружайте установщики из [официальных релизов](https://github.com/B0nci/Kitsune/releases) и сверяйте SHA-256.
+
+Для сообщения об уязвимости свяжитесь с [владельцем проекта](https://github.com/B0nci) по закрытому каналу. Не публикуйте детали уязвимости или полные журналы в Issues. Для обычных ошибок подходит [форма обратной связи](https://github.com/B0nci/Kitsune/issues/new?template=bug.yml).

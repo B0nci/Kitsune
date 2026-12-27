@@ -138,8 +138,14 @@ def merge(common, specific):
 
 
 def validate_totals(common, profiles):
+    # Both inputs already passed parse(). Preserve the original pre-dedup byte limit.
+    common_bytes = len(serialize(common).encode("utf-8"))
+    seen = set(common)
     for entries in profiles.values():
-        merge(common, entries)
+        if common_bytes + len(serialize(entries).encode("utf-8")) > MAX_BYTES:
+            raise ValueError("Список слишком велик.")
+        if len(seen) + len(set(entries).difference(seen)) > MAX_RULES:
+            raise ValueError(f"Максимум {MAX_RULES} адресов.")
 
 
 def load_scope(directory, name=None):

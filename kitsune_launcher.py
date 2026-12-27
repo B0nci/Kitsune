@@ -605,6 +605,11 @@ def validate_engine():
     return engine_core.check_engine(BASE_DIR)
 
 
+def validate_launch_engine(root):
+    import engine_updates
+    engine_updates.verify_engine_integrity(root)
+
+
 def external_conflicts(owned=()):
     """Read-only detection: never terminate a process outside our Job Object."""
     owned = set(owned)
@@ -656,17 +661,73 @@ def build_engine_command(name, engine_dir, config_values):
 
 def prepare_engine_log(name):
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    if ENGINE_LOG_PATH.is_file() and ENGINE_LOG_PATH.stat().st_size > 2_000_000:
+    if ENGINE_LOG_PATH.is_file() and ENGINE_LOG_PATH.stat().st_size > ENGINE_LOG_LIMIT - 512:
         ENGINE_LOG_PATH.replace(ENGINE_LOG_PATH.with_suffix(".log.1"))
     with ENGINE_LOG_PATH.open("ab") as log:
         log.write(f"\r\n--- {datetime.now().isoformat(timespec='seconds')} | {name} ---\r\n".encode("utf-8"))
         return log.tell()
 
 
-def create_logged_process(program, command, cwd, environment):
+ENGINE_LOG_LIMIT = 2_000_000
+
+
+class EngineReadiness:
+    """Recognize only a complete frame carrying this launch's token."""
+    def __init__(self):
+        self.token = uuid.uuid4().hex
+        self.frame = b"KITSUNE_READY_V1 " + self.token.encode("ascii")
+        self.partial = b""
+        self.ready_at = None
+
+    def feed(self, chunk):
+        if self.ready_at is not None:
+            return
+        lines = chunk.split(b"\n")
+        if len(lines) == 1:
+            self.partial = (self.partial + chunk)[:len(self.frame) + 2]
+            return
+        lines[0] = self.partial + lines[0]
+        if any(line in (self.frame, self.frame + b"\r") for line in lines[:-1]):
+            self.ready_at = time.monotonic()
+        self.partial = lines[-1][:len(self.frame) + 2]
+
+
+def record_engine_output(stream, log_path, readiness=None):
+    """Drain the child's output even after reaching the on-disk limit."""
+    output = None
+    try:
+        try:
+            output = log_path.open("ab", buffering=0)
+            remaining = max(0, ENGINE_LOG_LIMIT - output.tell())
+        except OSError:
+            logger.exception("Could not open engine log")
+            remaining = 0
+        marker = b"\r\n--- engine log limit reached ---\r\n"
+        while chunk := stream.read(65536):
+            if readiness is not None:
+                readiness.feed(chunk)
+            if remaining:
+                try:
+                    if len(chunk) >= remaining:
+                        if remaining >= len(marker):
+                            output.write(chunk[:remaining - len(marker)] + marker)
+                        remaining = 0
+                    else:
+                        output.write(chunk)
+                        remaining -= len(chunk)
+                except OSError:
+                    logger.exception("Could not write engine log")
+                    remaining = 0
+    finally:
+        if output is not None:
+            output.close()
+        stream.close()
+
+
+def create_logged_process(program, command, cwd, environment, output):
     """Start a hidden suspended console process with inherited stdio redirected."""
     import msvcrt
-    with ENGINE_LOG_PATH.open("ab", buffering=0) as output, open(os.devnull, "rb") as null:
+    with open(os.devnull, "rb") as null:
         out_handle = msvcrt.get_osfhandle(output.fileno())
         in_handle = msvcrt.get_osfhandle(null.fileno())
         os.set_handle_inheritable(out_handle, True)
@@ -693,6 +754,8 @@ class ProcessGroup:
         self.job = None
         self.process = None
         self.log_offset = 0
+        self.log_reader = None
+        self.readiness = None
 
     def start(self, bat):
         if self.job is not None:
@@ -700,6 +763,13 @@ class ProcessGroup:
         validate_engine()
         values = engine_core.prepare_config(BASE_DIR)
         command = build_engine_command(bat.name, BASE_DIR, values)
+        if self.log_reader is not None:
+            self.log_reader.join(timeout=0.25)
+            if self.log_reader.is_alive():
+                raise RuntimeError("Предыдущий журнал движка ещё закрывается.")
+        self.readiness = EngineReadiness()
+        environment = os.environ.copy()
+        environment["KITSUNE_READY_TOKEN"] = self.readiness.token
         self.log_offset = prepare_engine_log(bat.name)
         job = win32job.CreateJobObject(None, f"Kitsune_{uuid.uuid4().hex}")
         process = thread = None
@@ -712,7 +782,21 @@ class ProcessGroup:
             conflicts = external_conflicts()
             if conflicts:
                 raise RuntimeError("Внешний конфликт: " + "; ".join(conflicts))
-            process, thread, _, _ = create_logged_process(program, command, program.parent, os.environ.copy())
+            read_fd, write_fd = os.pipe()
+            with os.fdopen(write_fd, "wb", buffering=0) as output:
+                stream = os.fdopen(read_fd, "rb", buffering=0)
+                reader = threading.Thread(target=record_engine_output,
+                                          args=(stream, ENGINE_LOG_PATH, self.readiness), daemon=True,
+                                          name="KitsuneEngineLog")
+                try:
+                    reader.start()
+                except Exception:
+                    stream.close()
+                    raise
+                self.log_reader = reader
+                process, thread, _, _ = create_logged_process(
+                    program, command, program.parent, environment, output
+                )
             win32job.AssignProcessToJobObject(job, process)
             win32process.ResumeThread(thread)
             self.job = job
@@ -730,6 +814,11 @@ class ProcessGroup:
                 thread.Close()
             if process is not None:
                 process.Close()
+
+    def is_ready(self, deadline):
+        ready_at = self.readiness.ready_at if self.readiness is not None else None
+        return (ready_at is not None and ready_at < deadline and self.process is not None
+                and win32process.GetExitCodeProcess(self.process) == 259)
 
     def exit_code(self):
         code = None
@@ -805,19 +894,23 @@ class ExtraPanels:
     def alive(self, window):
         return window is not None and bool(window.winfo_exists())
 
-    def window(self, title, size):
+    def window(self, title, size, *, deferred=False):
         dialog = ctk.CTkToplevel(self)
+        if deferred:
+            dialog.withdraw()
         dialog.title(title)
         dialog.geometry(size)
-        dialog.resizable(False, False)
+        if not deferred:
+            dialog.resizable(False, False)
         dialog.configure(fg_color="#101010")
-        dialog.transient(self)
+        if not deferred:
+            dialog.transient(self)
         if self.icon_file.is_file():
             try:
                 dialog.iconbitmap(str(self.icon_file))
             except Exception:
                 logger.exception("Could not set dialog icon")
-        if self.preferences.settings["animations"]:
+        if not deferred and self.preferences.settings["animations"]:
             try:
                 dialog.attributes("-alpha", 0.88)
                 def fade(step=0):
@@ -855,11 +948,15 @@ class ExtraPanels:
                 self.after(18, lambda: frame(step+1))
         frame(0)
 
+    def can_stop_engine(self):
+        return not self.closing and (self.pending is not None or
+            (self.group.job is not None and self.app_state is not State.STOPPING))
+
     def update_tray_snapshot(self):
         busy = self.app_state in (State.STARTING, State.STOPPING) or self.closing
         self.tray.caption = self.app_state.value[0]
         self.tray.can_start = bool(self.presets) and not busy and not self.alive(self.strategy_dialog)
-        self.tray.can_stop = self.group.job is not None and self.app_state is not State.STOPPING and not self.closing
+        self.tray.can_stop = self.can_stop_engine()
 
     def poll_ui_events(self):
         if self.closed:
@@ -896,8 +993,20 @@ class ExtraPanels:
                             return
                 elif kind == "probe_result":
                     self.probe_running = False
-                    self.probe_result = value
+                    generation, host, (status, detail) = value
+                    if generation == self.engine_generation:
+                        self.probe_result = (status, f"{datetime.now():%H:%M:%S} · {host} · {detail}")
                     self.update_probe_result()
+                elif kind == "report_done":
+                    destination, error = value
+                    self.report_busy = False
+                    self.refresh_report_buttons()
+                    if not self.closing:
+                        parent = self.diagnostic_dialog if self.alive(self.diagnostic_dialog) else self
+                        if error:
+                            messagebox.showerror(APP_NAME, error, parent=parent)
+                        else:
+                            messagebox.showinfo(APP_NAME, f"Отчёт сохранён.\n{destination}", parent=parent)
         except queue.Empty:
             pass
         except Exception:
@@ -965,15 +1074,84 @@ class ExtraPanels:
         if self.alive(dialog):
             dialog.destroy()
 
-    def open_settings(self):
+    def show_tool_dialog(self, dialog, *, opening=False, prepare_input=None):
+        if opening:
+            dialog.transient(self)
+            if sys.platform == "win32":
+                dialog.attributes("-alpha", 0.0)
+
+        dialog.deiconify()
+        dialog.lift()
+        dialog.focus_set()
+        if opening:
+            self.after_idle(lambda: self.finish_tool_dialog_show(dialog, prepare_input))
+        logger.info("Tool window shown: %s", dialog.title())
+
+    def apply_tool_caption(self, dialog):
+        if sys.platform != "win32":
+            return
+        try:
+            user32 = ctypes.windll.user32
+            get_ancestor = user32.GetAncestor
+            get_ancestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            get_ancestor.restype = wintypes.HWND
+            frame = get_ancestor(dialog.winfo_id(), 2)  # GA_ROOT
+            dark = ctk.get_appearance_mode() == "Dark"
+            set_attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
+            set_attribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+            # Use explicit caption colors on Windows 11. Older versions only
+            # support the immersive dark mode attribute.
+            use_dark = wintypes.BOOL(dark)
+            for attribute in (20, 19):
+                set_attribute(frame, attribute, ctypes.byref(use_dark), ctypes.sizeof(use_dark))
+            for attribute, color in ((35, 0x202020), (36, 0xEEEEEE)):
+                value = wintypes.DWORD(color if dark else 0xFFFFFFFF)
+                set_attribute(frame, attribute, ctypes.byref(value), ctypes.sizeof(value))
+            refresh_frame = user32.SetWindowPos
+            refresh_frame.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, ctypes.c_int, wintypes.UINT]
+            # FRAMECHANGED | NOACTIVATE | NOZORDER | NOMOVE | NOSIZE
+            refresh_frame(frame, None, 0, 0, 0, 0, 0x37)
+        except (OSError, AttributeError):
+            logger.exception("Could not set native title bar color")
+
+    def finish_tool_dialog_show(self, dialog, prepare_input=None):
+        if self.closed or not self.alive(dialog):
+            return
+        if prepare_input is not None:
+            prepare_input()
+        self.apply_tool_caption(dialog)
+        fade = getattr(self, "fade_dialog", None)
+        if fade is not None and self.preferences.settings["animations"]:
+            fade(dialog, initial=0.0, complete=lambda: self.apply_tool_caption(dialog))
+        else:
+            dialog.attributes("-alpha", 1.0)
+            self.apply_tool_caption(dialog)
+
+    def scroll_panel(self, dialog, width, height):
+        # CTk geometry uses logical units. Windows reports physical work-area pixels.
+        available = dialog.winfo_screenheight()
+        if sys.platform == "win32":
+            area = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0):
+                available = area.bottom - area.top
+        scale = dialog._get_window_scaling()
+        dialog.geometry(f"{width}x{runtime_features.panel_height(height, available, scale)}")
+        # CTk's resizable() schedules a Windows title bar redraw that withdraws
+        # and remaps the window. We only need to set the native resize policy.
+        tkinter.Toplevel.resizable(dialog, False, True)
+        outer = ctk.CTkScrollableFrame(dialog, fg_color="transparent", corner_radius=0)
+        outer.pack(fill="both", expand=True, padx=14, pady=12)
+        return outer
+
+    def open_settings(self, *, deferred=False):
         if self.alive(self.settings_dialog):
             self.settings_dialog.lift()
             return
-        dialog = self.window("Kitsune — настройки", "590x700")
+        dialog = self.window("Kitsune — настройки", "590x700", deferred=deferred)
         self.settings_dialog = dialog
         dialog.protocol("WM_DELETE_WINDOW", lambda: self.close_simple_dialog("settings_dialog"))
-        outer = ctk.CTkFrame(dialog, fg_color="transparent")
-        outer.pack(fill="both", expand=True, padx=25, pady=20)
+        outer = self.scroll_panel(dialog, 590, 745)
         ctk.CTkLabel(outer, text="Настройки", font=self.font_title,
                      text_color=self.PAPER, anchor="w").pack(fill="x")
         self.settings_vars = {}
@@ -1014,7 +1192,8 @@ class ExtraPanels:
         self.flat_button(footer, "Закрыть", lambda: self.close_simple_dialog("settings_dialog"),
                          width=105).pack(side="right")
         self.refresh_tray_ui()
-        dialog.lift()
+        if not deferred:
+            self.show_tool_dialog(dialog, opening=True)
 
     def open_about(self):
         messagebox.showinfo(
@@ -1029,10 +1208,14 @@ class ExtraPanels:
             parent=self.settings_dialog,
         )
 
+    def can_connect_engine(self):
+        return (not self.closed and not self.closing and self.pending is None
+                and self.group.job is None and self.app_state not in (State.STARTING, State.STOPPING))
+
     def connect_engine(self):
         global BASE_DIR, ENGINE_CONFIG_ERROR
         parent = self.settings_dialog if self.alive(self.settings_dialog) else self
-        if self.group.job is not None or self.closing or self.app_state in (State.STARTING, State.STOPPING):
+        if not self.can_connect_engine():
             messagebox.showwarning(APP_NAME, "Сначала остановите активную стратегию.", parent=parent)
             return
         selected = filedialog.askdirectory(parent=parent, title="Папка доверенного Zapret 2.0.0",
@@ -1046,6 +1229,10 @@ class ExtraPanels:
                     f"Подключить движок из папки:\n{candidate}\n\n"
                     "Запускайте только доверенный оригинальный комплект: движок будет работать с правами администратора.",
                     parent=parent):
+                return
+            if not self.can_connect_engine():
+                if not self.closed and not self.closing:
+                    messagebox.showwarning(APP_NAME, "Состояние изменилось. Сначала остановите движок.", parent=parent)
                 return
             # Keep the engine path in the installer-owned configuration, not user-editable preferences.
             config = configparser.ConfigParser(interpolation=None)
@@ -1127,26 +1314,26 @@ class ExtraPanels:
         self.preferences.save()
         self.animate_accent(STATE_COLORS[self.app_state])
 
-    def open_diagnostics(self):
+    def open_diagnostics(self, *, deferred=False):
         if self.alive(self.diagnostic_dialog):
             self.diagnostic_dialog.lift()
             self.refresh_diagnostics(True)
             return
-        dialog = self.window("Kitsune — диагностика", "700x650")
+        dialog = self.window("Kitsune — диагностика", "700x650", deferred=deferred)
         self.diagnostic_dialog = dialog
         dialog.protocol("WM_DELETE_WINDOW", lambda: self.close_simple_dialog("diagnostic_dialog"))
-        outer = ctk.CTkFrame(dialog, fg_color="transparent")
-        outer.pack(fill="both", expand=True, padx=24, pady=18)
+        outer = self.scroll_panel(dialog, 700, 650)
         header = ctk.CTkFrame(outer, fg_color="transparent")
         header.pack(fill="x")
         ctk.CTkLabel(header, text="Диагностика", font=self.font_title,
                      text_color=self.PAPER).pack(side="left")
         self.flat_button(header, "Обновить", lambda: self.refresh_diagnostics(True),
                          width=105).pack(side="right")
-        self.flat_button(header, "Сохранить отчёт", self.save_diagnostic_report,
-                         width=155).pack(side="right", padx=(0, 6))
-        self.flat_button(header, "Отчёт для отправки", lambda: self.save_diagnostic_report(share=True),
-                         width=155).pack(side="right", padx=(0, 6))
+        self.full_report_button = self.flat_button(header, "Полный отчёт", self.save_diagnostic_report, width=145)
+        self.full_report_button.pack(side="right", padx=(0, 6))
+        self.share_report_button = self.flat_button(header, "Для отправки", lambda: self.save_diagnostic_report(share=True), width=145)
+        self.share_report_button.pack(side="right", padx=(0, 6))
+        self.refresh_report_buttons()
         self.diag_summary = ctk.CTkLabel(outer, text="", text_color=self.SOFT,
             font=self.font_normal, fg_color="#1b1b1b", corner_radius=0,
             anchor="w", justify="left", wraplength=630)
@@ -1183,7 +1370,8 @@ class ExtraPanels:
         self.log_box.pack(fill="both", expand=True, pady=(5, 0))
         self.refresh_diagnostics(True)
         self.update_probe_result()
-        dialog.lift()
+        if not deferred:
+            self.show_tool_dialog(dialog, opening=True)
 
     def refresh_diagnostics(self, read_log=False):
         if not self.alive(self.diagnostic_dialog):
@@ -1240,9 +1428,11 @@ class ExtraPanels:
         self.probe_running = True
         self.probe_result = ("info", "Проверка…")
         self.update_probe_result()
+        generation = self.engine_generation
+        host = shorten(urllib.parse.urlsplit(url).hostname, 55)
         def worker():
             result = probe_https(url)
-            self.events.put(("probe_result", result))
+            self.events.put(("probe_result", (generation, host, result)))
         threading.Thread(target=worker, daemon=True, name="KitsuneHTTPS").start()
 
     def update_probe_result(self):
@@ -1254,7 +1444,15 @@ class ExtraPanels:
         self.probe_label.configure(text=text, text_color=color)
         self.probe_button.configure(state="disabled" if self.probe_running else "normal")
 
+    def refresh_report_buttons(self):
+        if self.alive(self.diagnostic_dialog):
+            state = "disabled" if self.report_busy else "normal"
+            self.full_report_button.configure(state=state, text="Сохранение…" if self.report_busy else "Полный отчёт")
+            self.share_report_button.configure(state=state)
+
     def save_diagnostic_report(self, *, share=False):
+        if self.report_busy or self.closing:
+            return
         dialog = self.diagnostic_dialog
         if not share and not messagebox.askokcancel(
             APP_NAME,
@@ -1269,28 +1467,43 @@ class ExtraPanels:
             initialfile=f'Kitsune-{APP_VERSION}-{"share" if share else "diagnostics"}-{now:%Y%m%d-%H%M%S}.txt',
             defaultextension=".txt", filetypes=[("Текстовый отчёт", "*.txt")],
         )
-        if not destination:
+        if (not destination or self.report_busy or self.closing or self.closed
+                or self.diagnostic_dialog is not dialog or not self.alive(dialog)):
             return
-        try:
-            self.refresh_diagnostics(True)
+        # Snapshot widget contents on the Tk thread. The worker only touches files and the queue.
+        stamp = now.isoformat(timespec="seconds")
+        if share:
             summary = (
-                f"Отчёт диагностики Kitsune · {now.isoformat(timespec='seconds')}\n"
+                f"Отчёт диагностики Kitsune v{APP_VERSION} · {stamp}\n"
+                f"Состояние: {self.app_state.value[0]}\n"
+                f"HTTPS: {self.probe_result[0]}"
+            )
+        else:
+            self.refresh_diagnostics()
+            summary = (
+                f"Отчёт диагностики Kitsune · {stamp}\n"
                 f"{self.diag_summary.cget('text')}\n"
                 f"HTTPS: {self.probe_label.cget('text') or 'не проверялся'}"
             )
-            if share:
-                summary = (
-                    f"Отчёт диагностики Kitsune v{APP_VERSION} · {now.isoformat(timespec='seconds')}\n"
-                    f"Состояние: {self.app_state.value[0]}\n"
-                    f"HTTPS: {self.probe_result[0]}"
-                )
-            runtime_features.save_diagnostic_report(
-                destination, summary, LOG_PATH, ENGINE_LOG_PATH, share=share,
-            )
-        except (OSError, ValueError) as error:
+        events, logs = self.events, (LOG_PATH, ENGINE_LOG_PATH)
+
+        def export():
+            try:
+                runtime_features.save_diagnostic_report(destination, summary, *logs, share=share)
+            except Exception as error:
+                logger.exception("Diagnostic export failed")
+                events.put(("report_done", (destination, str(error) or "Не удалось записать отчёт.")))
+            else:
+                events.put(("report_done", (destination, None)))
+
+        self.report_busy = True
+        self.refresh_report_buttons()
+        try:
+            threading.Thread(target=export, name="KitsuneReport", daemon=False).start()
+        except RuntimeError as error:
+            self.report_busy = False
+            self.refresh_report_buttons()
             messagebox.showerror(APP_NAME, str(error), parent=dialog)
-        else:
-            messagebox.showinfo(APP_NAME, f"Отчёт сохранён.\n{destination}", parent=dialog)
 
     def open_log(self):
         try:
@@ -1373,6 +1586,8 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         self.tray = TrayController(self.events)
         self.tray_note = "Инициализация…"
         self.hidden_to_tray = False
+        self.engine_generation = 0
+        self.report_busy = False
         self.probe_running = False
         self.probe_result = ("neutral", "Проверка ещё не проводилась.")
         self.animation_generation = 0
@@ -1560,6 +1775,9 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         self.tray.start()
         self.after(150, self.poll_ui_events)
 
+    def report_callback_exception(self, exception_type, value, traceback):
+        logger.error("Tk callback failed", exc_info=(exception_type, value, traceback))
+
     def apply_window_icon(self):
         if self.closed:
             return
@@ -1651,8 +1869,7 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         if self.app_state in (State.STARTING, State.STOPPING) or self.closing:
             return
         if self.alive(self.strategy_dialog):
-            self.strategy_dialog.lift()
-            self.strategy_dialog.focus_set()
+            self.show_tool_dialog(self.strategy_dialog)
             return
         if ENGINE_CONFIG_ERROR:
             self.connect_engine()
@@ -1663,7 +1880,8 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
             logger.exception("Could not refresh strategies")
             messagebox.showerror(APP_NAME, str(error), parent=self)
             return
-        dialog = self.window("Kitsune — стратегии", "910x710")
+        dialog = self.window("Kitsune — стратегии", "910x710", deferred=True)
+        tkinter.Toplevel.resizable(dialog, False, False)
         self.strategy_dialog = dialog
         self.detail_name = None
         dialog.protocol("WM_DELETE_WINDOW", self.close_strategy_picker)
@@ -1782,10 +2000,11 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         self.populate_detail(self.selected_preset if self.selected_preset in self.presets else
                              (self.presets[0] if self.presets else None))
         self.render_strategy_list()
-        dialog.update_idletasks()
-        dialog.grab_set()
-        dialog.lift()
-        self.strategy_search.focus_set()
+        def prepare_picker_input():
+            dialog.grab_set()
+            self.strategy_search.focus_set()
+
+        self.show_tool_dialog(dialog, opening=True, prepare_input=prepare_picker_input)
 
     def picker_names(self):
         if self.strategy_filter.get() == "Корзина":
@@ -1997,11 +2216,12 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
 
     def choose_strategy(self, name):
         if name not in self.presets or self.app_state in (State.STARTING, State.STOPPING):
-            return
+            return False
         self.selected_preset = name
         self.preferences.select(name)
         self.update_strategy_preview()
         self.close_strategy_picker()
+        return True
 
     def close_strategy_picker(self):
         dialog = self.strategy_dialog
@@ -2026,6 +2246,11 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         previous = self.app_state
         if state is not previous or detail:
             logger.info("State: %s | %s", state.name, detail)
+        if state is not previous:
+            self.engine_generation += 1
+            if self.probe_result[0] != "neutral":
+                self.probe_result = ("neutral", "Состояние движка изменилось. Повтори проверку HTTPS.")
+                self.update_probe_result()
         self.app_state = state
         self.record_state_history(previous, state)
         label, symbol, default_detail = state.value
@@ -2049,8 +2274,7 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
             state="normal" if not busy and self.presets else "disabled"
         )
         self.btn_stop.configure(
-            state="normal" if self.group.job is not None
-            and state != State.STOPPING and not self.closing else "disabled"
+            state="normal" if self.can_stop_engine() else "disabled"
         )
         self.preset_button.configure(state="disabled" if busy else "normal")
         self.nav_strategies.configure(state="disabled" if busy else "normal")
@@ -2083,6 +2307,7 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
         if bat.name not in STRATEGY_COMMANDS or bat.name in self.preferences.hidden:
             raise ValueError("Пресет недоступен")
         validate_engine()
+        validate_launch_engine(BASE_DIR)
         conflicts = external_conflicts()
         if conflicts:
             raise RuntimeError("Внешний конфликт: " + "; ".join(conflicts))
@@ -2102,6 +2327,11 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
 
     def stop_bat(self):
         self.pending = None
+        if self.group.job is None:
+            self.current_preset = self.target = self.active_since = None
+        elif self.app_state is State.STOPPING:
+            self.set_state(State.STOPPING)
+            return
         try:
             self.begin_stop()
         except Exception as error:
@@ -2173,15 +2403,15 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
 
                 elif self.app_state == State.STARTING:
                     self.target = self.group.target_info(pids)
-                    if self.target:
+                    if self.target and time.monotonic() < self.deadline and self.group.is_ready(self.deadline):
                         self.active_since = time.monotonic()
                         self.set_state(State.ACTIVE)
                     elif not pids or time.monotonic() >= self.deadline:
                         if self.retry_dll_start(pids):
                             return
-                        detail = self.group.failure_message("winws не запустился.")
+                        detail = self.group.failure_message("Ядро не подтвердило завершение запуска.")
                         self.group.close()
-                        self.current_preset = None
+                        self.current_preset = self.target = self.active_since = None
                         self.set_state(State.ERROR, detail)
 
                 elif self.app_state == State.ACTIVE:
@@ -2198,10 +2428,20 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
                     self.refresh_runtime()
 
         except Exception as error:
+            logger.exception("Launcher monitor failed")
             self.pending = None
+            try:
+                # The owned job uses KILL_ON_JOB_CLOSE. Never terminate by PID.
+                self.group.close()
+            except Exception:
+                logger.exception("Could not close the owned job")
+            if self.group.job is None:
+                self.current_preset = self.target = self.active_since = None
+                if self.closing:
+                    self.destroy_app()
+                    return
             self.closing = False
             self.uninstall_path = None
-            logger.exception("Launcher operation failed")
             self.set_state(State.ERROR, str(error))
 
         finally:
@@ -2239,6 +2479,8 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
             self.set_state(State.ERROR, str(error))
 
     def request_exit(self):
+        if self.closed or self.closing:
+            return
         if self.group.job is None:
             self.pending = None
             self.destroy_app()
@@ -2249,7 +2491,12 @@ class EliteLauncher(ExtraPanels, ctk.CTk):
             parent=self,
         ):
             return
+        if self.closed or self.closing:
+            return
         self.pending = None
+        if self.group.job is None:
+            self.destroy_app()
+            return
         self.closing = True
         if self.app_state == State.STOPPING:
             return

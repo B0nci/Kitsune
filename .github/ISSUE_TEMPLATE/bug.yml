@@ -1,0 +1,47 @@
+name: Сообщить об ошибке Kitsune
+description: Опишите проблему, чтобы её можно было воспроизвести на другой машине.
+title: "[Ошибка] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия Kitsune
+      placeholder: "3.9.5 Final"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Версия и сборка Windows
+      description: Откройте Win + R и введите winver.
+      placeholder: "Windows 11, 24H2, сборка 26100"
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Как установлена эта версия?
+      options:
+        - Чистая установка
+        - Обновление предыдущей версии
+        - Сборка из исходников
+        - Другое
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить проблему?
+      description: Укажите действия по порядку. Если проблема связана с запуском, укажите стратегию и тип движка.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Что произошло и чего вы ожидали?
+      description: Если есть сообщение об ошибке, приведите его текст.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Краткий отчёт или скриншот
+      description: В «Диагностике» нажмите «Для отправки». Перед публикацией уберите личные данные и адреса. Полный журнал оставьте у себя.

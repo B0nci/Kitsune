@@ -50,6 +50,12 @@ packed-file manifest. The inventory does not constitute a complete license or pr
 The Windows binary's reported upstream revision was confirmed as bol-van/zapret2 v1.0.7, commit 038c97e5819df10f8e8c22a2f1fffe57f2f7379b (Lua compatibility 6). The native source patches and exact LuaJIT source revision are documented under `native/`. The build includes upstream Zapret and LuaJIT copyright notices. Cygwin runtime/package versions and binary hashes are recorded in the native build artifact; distribution requirements and outstanding verification are documented in the release checklist. The pinned Zapret 2 and LuaJIT license texts were compared with the upstream revisions and match. `WINDIVERT_LICENSE_REFERENCE.txt` contains the official v2.2.2 license as a reference; the candidate uses the matching official signed driver and DLL, with accompanying source materials.
 
 
+## v3.9.5 Final
+
+The [release assets](https://github.com/B0nci/Kitsune/releases/tag/v3.9.5) include the corresponding-source archive for WinDivert v2.2.2 and Cygwin 3.6.12-1. The archive also includes the three [native patches](native/README.md) and their upstream notices. The ready-enabled winws2.exe SHA-256 is `c299c707dcbfba8ae3c89ccbcd7c3c0baae8ac0e7f3055219f6f0596bdc9f022`. The two WinDivert binaries and cygwin1.dll match the hashes in the historical table below.
+
+The full installer contains the original launcher license, Flowseal notice, native and Cygwin notices and the build environment's runtime notice inventory. The Windows installation check verified the listed notice files for 15 Python distributions. These checks cover the contents and origin of the distributed files.
+
 ## v3.7.0 engine provenance
 
 The replacement installer uses the official WinDivert v2.2.2-A x64 DLL and driver. The driver Authenticode signature was valid; the installed engine binaries matched the staged binaries. Native fork identity, 96 strategy/mode dry-runs, UI, clean install, upgrade, relocation and uninstall checks passed. The owner confirmed YouTube and Discord operation on the preceding candidate. The final package removes one owner-added domain without changing the engine binaries. Game connectivity and network behavior after this list change remain unverified.

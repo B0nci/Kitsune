@@ -1,7 +1,7 @@
-# External engine
+# Engine compatibility
 
-This source-only package intentionally contains no engine binaries, runtime lists, payloads or engine archive.
+The public source tree contains the launcher and [native patch set](../native/README.md). The full [Kitsune 3.9.5 installer](https://github.com/B0nci/Kitsune/releases/tag/v3.9.5) includes a matching Windows engine.
 
-Build the launcher with `Build_Kitsune.cmd --external-engine` and connect an existing compatible [Flowseal 2.0.0](https://github.com/Flowseal/zapret-discord-youtube/releases/tag/2.0.0) installation through Settings. The engine is obtained separately from its upstream source.
+A source build with `Build_Kitsune.cmd --external-engine` requires a separately supplied engine directory. Select it in Settings. The launcher waits for the `KITSUNE_READY_V1` startup signal introduced in the readiness patch. Older engines without this protocol will time out.
 
-Do not commit a locally installed engine or personal configuration to this source repository.
+Keep installed binaries, runtime lists, personal configuration and logs outside the source repository.

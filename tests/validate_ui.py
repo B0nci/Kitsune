@@ -1,6 +1,8 @@
 """Windows UI smoke: construct and close the new diagnostics window; no engine start."""
 from pathlib import Path
 import sys
+import faulthandler
+import gc
 import tempfile
 import time
 from unittest.mock import patch
@@ -12,13 +14,83 @@ from kitsune_app import KitsuneApp, ALL_RULES
 import user_lists
 
 
+def validate_archive_recycling():
+    import engine_updates
+    from win32com.shell import shell, shellcon
+
+    with tempfile.TemporaryDirectory(prefix='Kitsune shell test ') as folder:
+        archive = Path(folder) / 'Архив проверки'
+        archive.mkdir()
+        (archive / 'example.txt').write_text('fixture')
+        operation = shell.SHFileOperation
+
+        def unattended(args):
+            owner, action, source, destination, flags = args
+            assert action == shellcon.FO_DELETE and source == str(archive)
+            assert flags & shellcon.FOF_ALLOWUNDO and flags & shellcon.FOF_WANTNUKEWARNING
+            # Suppress prompts only for this temporary test directory.
+            flags = (flags | shellcon.FOF_NO_UI) & ~shellcon.FOF_WANTNUKEWARNING
+            return operation((owner, action, source, destination, flags))
+
+        with patch.object(shell, 'SHFileOperation', unattended):
+            engine_updates._recycle_folder(archive)
+        assert not archive.exists() and Path(folder).is_dir()
+        print('PASS: Windows shell cleanup of disposable archive')
+
+
+def validate_engine_log_pipe(root, successful):
+    import os
+    import subprocess
+    import threading
+    log = root / f'pipe-test-{successful}.log'
+    read_fd, write_fd = os.pipe()
+    process = thread = None
+    readiness = legacy.EngineReadiness()
+    reader = threading.Thread(target=legacy.record_engine_output,
+                              args=(os.fdopen(read_fd, 'rb', buffering=0), log, readiness), daemon=True)
+    reader.start()
+    try:
+        with os.fdopen(write_fd, 'wb', buffering=0) as output:
+            program = Path(sys.executable)
+            script = "import os, sys; sys.stdout.buffer.write(b'x' * 4000000 + b'\\n'); "
+            if successful:
+                script += "print('KITSUNE_READY_V1 ' + os.environ['KITSUNE_READY_TOKEN'], flush=True)"
+            else:
+                script += "sys.exit(1)"
+            command = subprocess.list2cmdline([str(program), '-c', script])
+            environment = os.environ.copy()
+            environment['KITSUNE_READY_TOKEN'] = readiness.token
+            process, thread, _, _ = legacy.create_logged_process(
+                program, command, root, environment, output
+            )
+            legacy.win32process.ResumeThread(thread)
+        reader.join(timeout=8)
+        assert not reader.is_alive(), 'Output pipe did not reach EOF'
+        import win32event
+        assert win32event.WaitForSingleObject(process, 3000) == win32event.WAIT_OBJECT_0
+        assert legacy.win32process.GetExitCodeProcess(process) == (0 if successful else 1)
+        assert (readiness.ready_at is not None) == successful
+        assert log.stat().st_size == legacy.ENGINE_LOG_LIMIT
+        print('PASS: child output is drained through the Windows pipe and the log is capped')
+    finally:
+        if thread is not None:
+            thread.Close()
+        if process is not None:
+            if legacy.win32process.GetExitCodeProcess(process) == 259:
+                legacy.win32process.TerminateProcess(process, 1)
+            process.Close()
+
+
 def main():
+    faulthandler.dump_traceback_later(25, repeat=True)
     legacy.ctk.set_appearance_mode('dark')
     legacy.ctk.set_default_color_theme('dark-blue')
     with tempfile.TemporaryDirectory(prefix='Kitsune UI lists ') as directory:
         original = legacy.LOG_DIR
         legacy.LOG_DIR = Path(directory)
         try:
+            for successful in (True, False):
+                validate_engine_log_pipe(Path(directory), successful)
             validate()
         finally:
             legacy.LOG_DIR = original
@@ -47,6 +119,9 @@ class FakeProcessGroup:
 
     def terminate(self):
         self.running = False
+
+    def is_ready(self, deadline):
+        return bool(self.pids())
 
     def pids(self):
         return [4242] if self.running else []
@@ -83,6 +158,9 @@ def validate_restart(app, first, second):
             assert app.app_state is state.STOPPING and app.group.job is None
             app.monitor()
             assert app.app_state is state.STARTING
+            app.monitor()
+            assert app.app_state is state.ACTIVE and app.rules_apply is not None
+            app.active_since -= legacy.DLL_RETRY_WINDOW
             app.monitor()
             assert app.app_state is state.ACTIVE and app.rules_apply is None
             assert ('domain', 'new.example') in fake.starts[-1][1]
@@ -174,11 +252,17 @@ def validate_duplicates(app):
 
 
 
-def wait_address_page(app):
+def wait_for_ui(app, complete):
     deadline = time.monotonic() + 8
-    while app.address_view_total is None and time.monotonic() < deadline:
+    while not complete() and time.monotonic() < deadline:
         app.update()
-        time.sleep(0.02)
+        time.sleep(0.01)
+    if not complete():
+        faulthandler.dump_traceback()
+
+
+def wait_address_page(app):
+    wait_for_ui(app, lambda: app.address_view_total is not None)
     assert app.address_view_total is not None, app.address_view_status.cget('text')
 
 
@@ -334,7 +418,11 @@ def validate_first_start_report(app):
             if engine_exists:
                 engine_log.touch()
             app.open_diagnostics()
+            gc.collect()
             app.save_diagnostic_report()
+            assert app.report_busy and app.full_report_button.cget('state') == 'disabled'
+            wait_for_ui(app, lambda: not app.report_busy)
+            assert not app.report_busy and app.share_report_button.cget('state') == 'normal'
             contents = report.read_text(encoding='utf-8-sig')
             assert 'IP-адреса' in contents
             assert '=== Последние запуски движка ===\n(нет записей о запусках)' in contents
@@ -372,6 +460,7 @@ def validate():
         app.update_idletasks()
         validate_icons(app, app, app.settings_dialog, app.user_lists_dialog)
         validate_duplicates(app)
+        gc.collect()  # Finalize the previously closed Tk dialogs on the UI thread.
         validate_address_view(app)
         app.rules_entry.insert(0, 'example.com')
         app.add_user_address()
@@ -418,4 +507,5 @@ def validate():
 
 
 if __name__ == '__main__':
+    validate_archive_recycling()
     main()

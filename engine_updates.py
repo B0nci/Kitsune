@@ -8,6 +8,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
+import uuid
 
 import engine_core
 
@@ -208,20 +209,31 @@ def install_update(app_dir, archive, sha256):
         raise ValueError('Встроенный движок отсутствует')
     if os.path.lexists(parent / '.kitsune-engine-swap'):
         raise ValueError('Сначала восстановите незавершённый откат')
-    if previous.exists():
-        raise ValueError('Сначала откатите предыдущую версию или удалите её резервную копию вручную')
     with tempfile.TemporaryDirectory(prefix='.kitsune-update-', dir=parent) as work:
         candidate = stage_archive(archive, sha256, Path(work))
         preserve_settings(current, candidate)
         check_candidate(candidate)
         write_engine_integrity(candidate)
         verify_engine_integrity(candidate)
-        current.rename(previous)
+        # A previous installation can contain user files. Never recursively
+        # delete it or move it into the temporary staging directory.
+        archived = None
+        if previous.exists():
+            archived = parent / ('.kitsune-engine-archive-' + uuid.uuid4().hex)
+            previous.rename(archived)
         try:
-            candidate.rename(current)
+            current.rename(previous)
+            try:
+                candidate.rename(current)
+            except OSError:
+                previous.rename(current)
+                raise
         except OSError:
-            previous.rename(current)
+            if archived and not previous.exists() and current.exists():
+                archived.rename(previous)
             raise
+        if archived:
+            return f'Движок обновлён. Старая копия сохранена в {archived.name}.'
 
 
 def rollback(app_dir):
@@ -247,3 +259,62 @@ def rollback(app_dir):
     except OSError:
         swap.rename(current)
         raise
+
+
+def archive_identity(app_dir, selected):
+    """Only direct, non-linked archives created by install_update are eligible."""
+    parent, _, _ = roots(app_dir)
+    path = Path(selected)
+    # Windows may supply an 8.3 alias for the installation directory.
+    # Resolve only the parent, so a link in place of the archive stays visible.
+    if (not re.fullmatch(r'\.kitsune-engine-archive-[0-9a-f]{32}', path.name)
+            or path.parent.resolve(strict=True) != parent or is_link(path) or not path.is_dir()):
+        raise ValueError('Выберите папку .kitsune-engine-archive-… в каталоге Kitsune.')
+    return path.stat()
+
+
+def recycle_archive(app_dir, selected, confirmed, started_engine):
+    """Revalidate both recovery paths and the confirmed directory before removal."""
+    parent, current, previous = roots(app_dir)
+    if os.path.lexists(parent / '.kitsune-engine-swap'):
+        raise ValueError('Сначала завершите откат движка.')
+    if started_engine is None or not os.path.samestat(started_engine, current.stat()):
+        raise ValueError('Перед очисткой запустите и остановите текущий встроенный движок.')
+    for root in (current, previous):
+        check_candidate(root)
+        if not verify_engine_integrity(root):
+            raise ValueError('Для очистки нужны контрольные суммы текущей и резервной версий.')
+    if not os.path.samestat(confirmed, archive_identity(parent, selected)):
+        raise ValueError('Папка архива изменилась. Выберите её заново.')
+    archive = parent / Path(selected).name
+    # Reject junctions and symlinks before descending into any directory.
+    pending = [archive]
+    while pending:
+        for entry in pending.pop().iterdir():
+            if is_link(entry):
+                raise ValueError('Архив содержит ссылки. Очистка отменена.')
+            if entry.is_dir():
+                pending.append(entry)
+    check_candidate(archive)
+    if not os.path.samestat(confirmed, archive_identity(parent, archive)):
+        raise ValueError('Папка архива изменилась. Выберите её заново.')
+    return _recycle_folder(archive)
+
+
+def _recycle_folder(path):
+    import pythoncom
+    from win32com.shell import shell, shellcon
+
+    pythoncom.CoInitialize()
+    try:
+        # Keep Windows confirmation if the volume cannot use the Recycle Bin.
+        flags = (shellcon.FOF_ALLOWUNDO | shellcon.FOF_WANTNUKEWARNING
+                 | shellcon.FOF_NORECURSEREPARSE | shellcon.FOF_NO_CONNECTED_ELEMENTS)
+        status, cancelled = shell.SHFileOperation((0, shellcon.FO_DELETE, str(path), None, flags))
+    finally:
+        pythoncom.CoUninitialize()
+    if cancelled:
+        return 'Очистка отменена в Windows. Проверьте содержимое архива.'
+    if status or os.path.lexists(path):
+        raise OSError(f'Windows не завершила очистку архива (код {status}).')
+    return 'Старый архив удалён. Версия для отката сохранена.'

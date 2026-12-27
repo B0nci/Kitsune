@@ -3,12 +3,18 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from runtime_features import (ProbeResult, RestartBudget, best_strategy, diagnose,
+from runtime_features import (panel_height, ProbeResult, RestartBudget, best_strategy, diagnose,
                               save_profiles, load_profiles, backup_settings, restore_settings,
                               load_history, record_history, decode_native_info,
                               redact_user_profile, save_diagnostic_report)
 
 class RuntimeFeaturesTests(unittest.TestCase):
+    def test_work_area_limits(self):
+        for scale in (1, 1.25, 1.5, 2):
+            for height in (745, 650, 710):
+                self.assertLessEqual((panel_height(height, 728, scale) + 64) * scale, 728)
+        self.assertEqual(panel_height(745, 1040, 1), 745)
+
     def test_redact_windows_profile_path_variants(self):
         profile = r"C:\Users\Sample User"
         variants = (

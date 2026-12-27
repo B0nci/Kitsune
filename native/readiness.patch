@@ -1,0 +1,21 @@
+diff --git a/nfq2/nfqws.c b/nfq2/nfqws.c
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -929,6 +929,17 @@
+ 
+ 		do_fuzz();
+ 
++		/* Launcher protocol: emit only after Windows and Lua initialization. */
++		if (params.intercept)
++		{
++			const char *ready = getenv("KITSUNE_READY_TOKEN");
++			if (ready && strlen(ready)==32 && strspn(ready,"0123456789abcdef")==32)
++			{
++				printf("KITSUNE_READY_V1 %s\n",ready);
++				fflush(stdout);
++				unsetenv("KITSUNE_READY_TOKEN");
++			}
++		}
+ 		if (!params.intercept)
+ 		{
+ 			NoInterceptLoop();

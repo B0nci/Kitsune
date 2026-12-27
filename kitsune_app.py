@@ -71,20 +71,25 @@ class KitsuneApp(legacy.EliteLauncher):
         self.telemetry = queue.Queue()
         self.update_events = queue.Queue()
         self.engine_operation = False
-        self.testing = None
+        self.started_engine = None
         self.probe_busy = False
+        self.service_checks = {}
         self.last_diagnostic = ''
         self.next_metrics = 0.0
         super().__init__()
         self.after(200, self.poll_advanced)
 
-    def window(self, title, size):
+    def window(self, title, size, *, deferred=False):
         dialog = ctk.CTkToplevel(self)
+        if deferred:
+            dialog.withdraw()
         dialog.title(title)
         dialog.geometry(size)
-        dialog.resizable(False, False)
+        if not deferred:
+            dialog.resizable(False, False)
         dialog.configure(fg_color="#101010")
-        dialog.transient(self)
+        if not deferred:
+            dialog.transient(self)
 
         def restore_icon():
             if self.closed or not self.alive(dialog):
@@ -100,13 +105,13 @@ class KitsuneApp(legacy.EliteLauncher):
         restore_icon()
         # CTkToplevel may apply its default icon asynchronously on Windows.
         self.after(350, restore_icon)
-        if self.preferences.settings["animations"]:
+        if not deferred and self.preferences.settings["animations"]:
             self.fade_dialog(dialog)
         return dialog
 
-    def fade_dialog(self, dialog):
+    def fade_dialog(self, dialog, *, initial=0.16, complete=None):
         """Start the opacity transition once the new window is mapped."""
-        initial, duration = 0.16, 0.25
+        duration = 0.25
         started = False
 
         def frame(start):
@@ -120,6 +125,8 @@ class KitsuneApp(legacy.EliteLauncher):
                 dialog.attributes("-alpha", initial + (1 - initial) * eased)
                 if progress < 1.0:
                     self.after(16, lambda: frame(start))
+                elif complete is not None:
+                    complete()
             except legacy.tkinter.TclError:
                 legacy.logger.exception("Could not animate dialog")
 
@@ -147,18 +154,23 @@ class KitsuneApp(legacy.EliteLauncher):
                 pass
 
     def open_settings(self):
-        already = self.alive(self.settings_dialog)
-        super().open_settings()
-        if not already:
+        if self.alive(self.settings_dialog):
+            self.show_tool_dialog(self.settings_dialog)
+            return
+        try:
+            super().open_settings(deferred=True)
             outer = self.settings_tray_label.master
             footer = outer.winfo_children()[-1]
-            self.settings_dialog.geometry('590x745')
             row = ctk.CTkFrame(outer, fg_color='transparent')
             row.pack(fill='x', pady=(8, 0), before=footer)
             self.flat_button(row, 'Мои адреса', self.open_user_lists, height=34).pack(
                 side='left', fill='x', expand=True, padx=(0, 4))
             self.flat_button(row, 'Все адреса', self.open_address_view, height=34).pack(
                 side='left', fill='x', expand=True)
+            self.show_tool_dialog(self.settings_dialog, opening=True)
+        except Exception:
+            self.close_simple_dialog('settings_dialog')
+            raise
 
     def open_user_lists(self):
         if self.alive(self.user_lists_dialog):
@@ -564,7 +576,7 @@ class KitsuneApp(legacy.EliteLauncher):
             self.rules_message(str(error))
 
     def apply_user_addresses(self):
-        if (self.testing or self.engine_operation or self.identity_busy or self.closing
+        if (self.engine_operation or self.identity_busy or self.closing
                 or self.rules_apply or self.app_state in (State.STARTING, State.STOPPING)
                 or (self.group.job is not None and self.app_state is not State.ACTIVE)):
             self.rules_message('Дождись завершения текущей операции.')
@@ -617,7 +629,7 @@ class KitsuneApp(legacy.EliteLauncher):
     def recover_user_addresses(self, name):
         self.rules_recovery_after = None
         if (self.closed or self.closing or self.group.job is not None or self.app_state is not State.ERROR
-                or self.testing or self.engine_operation or self.identity_busy):
+                or self.engine_operation or self.identity_busy):
             return
         try:
             self.launch(Path(name))
@@ -625,11 +637,17 @@ class KitsuneApp(legacy.EliteLauncher):
             self.set_state(State.ERROR, str(error))
 
     def open_diagnostics(self):
-        already = self.alive(self.diagnostic_dialog)
-        super().open_diagnostics()
-        if not already:
+        if self.alive(self.diagnostic_dialog):
+            self.show_tool_dialog(self.diagnostic_dialog)
+            return
+        try:
+            super().open_diagnostics(deferred=True)
             header = self.diag_log_title.master
             self.flat_button(header, 'Расширенные', self.open_advanced, width=120).pack(side='right', padx=8)
+            self.show_tool_dialog(self.diagnostic_dialog, opening=True)
+        except Exception:
+            self.close_simple_dialog('diagnostic_dialog')
+            raise
 
     def open_advanced(self):
         if self.alive(self.advanced_dialog):
@@ -638,8 +656,7 @@ class KitsuneApp(legacy.EliteLauncher):
         dialog = self.window('Kitsune — расширенная диагностика', '650x710')
         self.advanced_dialog = dialog
         dialog.protocol('WM_DELETE_WINDOW', self.close_advanced)
-        outer = ctk.CTkFrame(dialog, fg_color='transparent')
-        outer.pack(fill='both', expand=True, padx=24, pady=20)
+        outer = self.scroll_panel(dialog, 650, 710)
         ctk.CTkLabel(outer, text='Сервисы и диагностика', font=self.font_title).pack(anchor='w')
         self.metrics_label = ctk.CTkLabel(outer, text='', anchor='w', justify='left', wraplength=580)
         self.metrics_label.pack(fill='x', pady=8)
@@ -648,11 +665,11 @@ class KitsuneApp(legacy.EliteLauncher):
         self.service_menu.pack(fill='x', pady=5)
         self.profile_label = ctk.CTkLabel(outer, text='', anchor='w')
         self.profile_label.pack(fill='x')
+        self.https_label = ctk.CTkLabel(outer, text='', anchor='w', justify='left', wraplength=565)
+        self.https_label.pack(fill='x')
         for title, action in [('Сохранить текущую стратегию для сервиса', self.save_service_profile),
                               ('Выбрать сохранённую стратегию', self.use_service_profile),
-                              ('Проверить HTTPS и задержку', self.request_service_probe),
-                              ('Автоподбор стратегий', self.start_autotest),
-                              ('Отменить автоподбор', self.cancel_autotest)]:
+                              ('Проверить HTTPS и задержку', self.request_service_probe)]:
             self.flat_button(outer, title, action, height=32).pack(fill='x', pady=3)
         self.result_label = ctk.CTkLabel(outer, text='HTTPS-ответ не гарантирует работу видео, голоса или игры.',
                                        wraplength=580, justify='left', anchor='w')
@@ -672,14 +689,18 @@ class KitsuneApp(legacy.EliteLauncher):
         self.flat_button(updates, 'Обновить из ZIP', self.request_engine_update).pack(side='left', fill='x', expand=True, padx=(0, 4))
         self.flat_button(updates, 'Откат движка', self.request_engine_rollback).pack(side='left', fill='x', expand=True, padx=(0, 4))
         self.flat_button(updates, 'Версия ядра', self.request_native_identity).pack(side='left', fill='x', expand=True)
-        self.flat_button(outer, 'Проверить целостность движка', self.request_engine_integrity).pack(fill='x', pady=4)
+        maintenance = ctk.CTkFrame(outer, fg_color='transparent')
+        maintenance.pack(fill='x', pady=4)
+        self.flat_button(maintenance, 'Проверить целостность движка', self.request_engine_integrity).pack(
+            side='left', fill='x', expand=True, padx=(0, 4))
+        self.flat_button(maintenance, 'Удалить старый архив…', self.request_archive_cleanup).pack(
+            side='left', fill='x', expand=True)
         self.flat_button(outer, 'Диагностика игрового процесса', self.open_game_diagnostics).pack(fill='x', pady=4)
         self.refresh_profile()
         self.update_metrics()
         dialog.lift()
 
     def close_advanced(self):
-        self.cancel_autotest()
         self.close_game_diagnostics()
         self.close_simple_dialog('history_dialog')
         self.close_simple_dialog('advanced_dialog')
@@ -820,6 +841,21 @@ class KitsuneApp(legacy.EliteLauncher):
         service = self.service_menu.get()
         self.profile_label.configure(text='Профиль: ' + self.service_profiles.get(service, 'не выбран'))
 
+        self.refresh_https()
+
+    def refresh_https(self):
+        if not self.alive(self.advanced_dialog):
+            return
+        service = self.service_menu.get()
+        check = self.service_checks.get(service)
+        if not check:
+            status = 'нет результата'
+        elif check[0] != self.engine_generation:
+            status = 'результат устарел, повтори проверку'
+        else:
+            status = check[1]
+        self.https_label.configure(text=f'HTTPS · {service} · {status}')
+
     def save_service_profile(self):
         try:
             name = self.selected_bat().name
@@ -833,89 +869,34 @@ class KitsuneApp(legacy.EliteLauncher):
 
     def use_service_profile(self):
         name = self.service_profiles.get(self.service_menu.get())
-        if name not in self.presets or self.testing or self.engine_operation:
+        if name not in self.presets or self.engine_operation:
             self.result('Профиль недоступен или выполняется автоподбор.')
             return
-        self.choose_strategy(name)
-        self.result(f'Выбрано: {name}')
+        if self.choose_strategy(name):
+            self.result(f'Выбрано: {name}')
+        else:
+            self.result('Дождись завершения переключения стратегии.')
 
     def request_service_probe(self):
-        if self.testing or self.probe_busy:
+        if self.probe_busy:
             return
         self.probe_busy = True
+        self.service_generation = self.engine_generation
         service = self.service_menu.get()
         self.result('Проверка HTTPS…')
-        threading.Thread(target=self.worker_probe, args=(service, None), daemon=True).start()
+        threading.Thread(target=self.worker_probe, args=(service,), daemon=True).start()
 
-    def worker_probe(self, service, token):
+    def worker_probe(self, service):
         try:
             result = runtime.probe_service(service)
         except Exception as error:
             result = runtime.ProbeResult(None, None, str(error)[:150])
-        self.telemetry.put((service, token, result))
+        self.telemetry.put((service, result))
 
-    def start_autotest(self):
-        if self.testing or self.probe_busy or self.group.job is not None or self.closing or self.engine_operation or self.identity_busy:
-            self.result('Сначала останови движок и заверши текущую проверку.')
-            return
-        if not self.presets:
-            self.result('Нет доступных стратегий.')
-            return
-        full = messagebox.askyesnocancel(legacy.APP_NAME, 'Проверить все доступные стратегии HTTPS-запросами? Да — все; Нет — первые 5; Отмена — не запускать.', parent=self.advanced_dialog)
-        if full is None:
-            return
-        self.cancel_restart()
-        names = [n for n in dict.fromkeys([self.selected_preset] + list(self.presets)) if n in self.presets]
-        self.testing = {'service': self.service_menu.get(), 'names': names if full else names[:5],
-                        'results': [], 'phase': 'next', 'token': object(), 'name': None}
-        self.autotest_step()
-
-    def autotest_step(self):
-        test = self.testing
-        if not test or self.closed or self.closing:
-            return
-        phase = test['phase']
-        if phase == 'next':
-            if self.group.job is not None:
-                return
-            if not test['names']:
-                name = runtime.best_strategy(test['results'])
-                self.testing = None
-                if name:
-                    self.choose_strategy(name)
-                    self.result('Лучшая по HTTPS-задержке: ' + name + '. Запусти её вручную.')
-                    self.journal('Автоподбор: ' + test['service'] + ' — ' + name)
-                else:
-                    self.result('Рабочий HTTPS-ответ не обнаружен; выбор сохранён.')
-                return
-            test['name'] = name = test['names'].pop(0)
-            self.result('Проверяется: ' + name)
-            try:
-                self.launch(Path(name))
-                test['phase'] = 'starting'
-            except Exception as error:
-                self.set_state(State.ERROR, str(error))
-                self.group.close()
-                test['phase'] = 'next'
-        elif phase == 'starting':
-            if self.app_state is State.ACTIVE:
-                test['phase'] = 'probing'
-                threading.Thread(target=self.worker_probe, args=(test['service'], test['token']), daemon=True).start()
-            elif self.app_state is State.ERROR:
-                test['phase'] = 'next'
-        elif phase == 'probing' and self.app_state is State.ERROR:
-            test['token'] = object()  # Discard any delayed response from this failed engine.
-            test['phase'] = 'next'
-        elif phase == 'stopping' and self.group.job is None:
-            test['phase'] = 'next'
-
-    def cancel_autotest(self):
-        if self.testing is None:
-            return
-        self.testing = None
-        if not self.closing and (self.pending is not None or (self.group.job is not None and self.app_state is not State.STOPPING)):
-            super().stop_bat()
-        self.result('Автоподбор отменён.')
+    def engine_busy(self):
+        return (self.group.job is not None or self.pending is not None
+                or self.closing or self.closed or self.engine_operation or self.identity_busy
+                or self.app_state in (State.STARTING, State.STOPPING))
 
     def poll_advanced(self):
         if self.closed:
@@ -923,25 +904,33 @@ class KitsuneApp(legacy.EliteLauncher):
         self.poll_address_view()
         try:
             while True:
-                service, token, result = self.telemetry.get_nowait()
-                if token is None:
-                    self.probe_busy = False
-                    self.result(f'{service}: {result.describe()}')
-                    self.journal(f'{service}: {result.describe()}')
-                elif self.testing and not self.closing and token is self.testing['token'] and self.testing['phase'] == 'probing':
-                    test = self.testing
-                    if self.app_state is State.ACTIVE and self.current_preset == test['name']:
-                        test['results'].append((test['name'], result))
-                        self.journal(f"{service} · {test['name']}: {result.describe()}")
-                    test['token'] = object()
-                    test['phase'] = 'stopping'
-                    super().stop_bat()
+                service, result = self.telemetry.get_nowait()
+                self.probe_busy = False
+                if self.service_generation == self.engine_generation:
+                    detail = f"{time.strftime('%H:%M:%S')} · {result.describe()}"
+                    self.service_checks[service] = (self.engine_generation, detail)
+                    self.journal(f'{service}: {detail}')
+                    self.result('Проверка завершена. HTTPS не подтверждает работу видео, голоса или игры.')
+                else:
+                    self.result('Состояние движка изменилось. Повтори проверку HTTPS.')
+                self.refresh_https()
         except queue.Empty:
             pass
         try:
             while True:
-                result = self.update_events.get_nowait()
+                result, changed = self.update_events.get_nowait()
                 self.engine_operation = False
+                if changed:
+                    try:
+                        legacy.BASE_DIR, legacy.ENGINE_CONFIG_ERROR = legacy.resolve_engine_dir(legacy.APP_DIR)
+                        self.refresh_strategies()
+                        self.set_state(State.IDLE)
+                    except (OSError, ValueError, RuntimeError) as error:
+                        self.presets = []
+                        self.selected_preset = None
+                        self.update_strategy_preview()
+                        self.set_state(State.ERROR, str(error))
+                        result = str(error)
                 self.result(result)
                 self.journal(result)
                 self.native_identity = "Версия ядра не проверена"
@@ -960,13 +949,11 @@ class KitsuneApp(legacy.EliteLauncher):
         except queue.Empty:
             pass
         try:
-            self.autotest_step()
             if self.alive(self.advanced_dialog) and time.monotonic() >= self.next_metrics:
                 self.next_metrics = time.monotonic() + 2
                 self.update_metrics()
         except Exception as error:
             legacy.logger.exception('Advanced operation failed')
-            self.cancel_autotest()
             self.result(str(error))
         if not self.closed:
             self.after(200, self.poll_advanced)
@@ -978,32 +965,37 @@ class KitsuneApp(legacy.EliteLauncher):
                 memory = f'{legacy.psutil.Process(self.target[1]).memory_info().rss / 1024**2:.1f} МБ'
             except legacy.psutil.Error:
                 pass
-        self.metrics_label.configure(text=f'Движок: {self.app_state.value[0]} · RAM: {memory}\n{self.native_identity}\n{self.last_diagnostic}')
+        self.metrics_label.configure(text=f'Процесс движка: {self.app_state.value[0]} · RAM: {memory}\n{self.native_identity}\n{self.last_diagnostic}')
 
     def set_state(self, state, detail=''):
         super().set_state(state, detail)
+        if state is State.ACTIVE and legacy.BASE_DIR == legacy.APP_DIR / 'engine':
+            try:
+                self.started_engine = legacy.BASE_DIR.stat()
+            except OSError:
+                self.started_engine = None
+        elif state in (State.STARTING, State.ERROR):
+            self.started_engine = None
         self.last_diagnostic = runtime.diagnose(detail) if state is State.ERROR else ''
-        if state is State.ERROR and self.alive(self.advanced_dialog):
+        if self.alive(self.advanced_dialog):
+            self.refresh_https()
             self.update_metrics()
-        if self.rules_apply and state in (State.ACTIVE, State.ERROR):
+        if self.rules_apply and state is State.ERROR:
             scope, previous, name = self.rules_apply
             self.rules_apply = None
-            if state is State.ACTIVE:
-                self.rules_message('Движок запущен с новыми списками. Проверь доступность вручную.')
-            else:
-                try:
-                    user_lists.save_scope(legacy.LOG_DIR, scope, previous)
-                    self.refresh_address_view()
-                    if self.alive(self.user_lists_dialog) and self.rules_scope == scope:
-                        if not self.rules_dirty():
-                            self.show_rules(previous)
-                        self.rules_saved_text = user_lists.serialize(previous)
-                    self.rules_message('Ошибка применения. Предыдущий список восстановлен.')
-                    if self.group.job is None and not self.closing:
-                        self.cancel_rules_recovery()
-                        self.rules_recovery_after = self.after(200, lambda: self.recover_user_addresses(name))
-                except (OSError, ValueError) as error:
-                    self.rules_message('Ошибка восстановления: ' + str(error))
+            try:
+                user_lists.save_scope(legacy.LOG_DIR, scope, previous)
+                self.refresh_address_view()
+                if self.alive(self.user_lists_dialog) and self.rules_scope == scope:
+                    if not self.rules_dirty():
+                        self.show_rules(previous)
+                    self.rules_saved_text = user_lists.serialize(previous)
+                self.rules_message('Ошибка применения. Предыдущий список восстановлен.')
+                if self.group.job is None and not self.closing:
+                    self.cancel_rules_recovery()
+                    self.rules_recovery_after = self.after(200, lambda: self.recover_user_addresses(name))
+            except (OSError, ValueError) as error:
+                self.rules_message('Ошибка восстановления: ' + str(error))
 
     def toggle_restart(self):
         self.auto_restart = bool(self.restart_switch.get())
@@ -1018,8 +1010,12 @@ class KitsuneApp(legacy.EliteLauncher):
     def monitor(self):
         previous, name = self.app_state, self.current_preset
         super().monitor()
+        if (self.rules_apply and self.app_state is State.ACTIVE and self.active_since is not None
+                and legacy.time.monotonic() >= self.active_since + legacy.DLL_RETRY_WINDOW):
+            self.rules_apply = None
+            self.rules_message('Движок запущен с новыми списками. Проверь доступность вручную.')
         if (previous is State.ACTIVE and self.app_state is State.ERROR and self.group.job is None
-                and self.auto_restart and not self.testing and not self.engine_operation and not self.identity_busy and not self.closing and not self.closed
+                and self.auto_restart and not self.engine_operation and not self.identity_busy and not self.closing and not self.closed
                 and self.rules_recovery_after is None and name in self.presets and self.retry_budget.permit(time.monotonic())):
             self.retry_after = self.after(3000, lambda: self.restart_owned(name))
             self.journal("Автоперезапуск: " + name)
@@ -1028,7 +1024,7 @@ class KitsuneApp(legacy.EliteLauncher):
 
     def restart_owned(self, name):
         self.retry_after = None
-        if (not self.closed and not self.closing and self.auto_restart and not self.testing and not self.engine_operation and not self.identity_busy
+        if (not self.closed and not self.closing and self.auto_restart and not self.engine_operation and not self.identity_busy
                 and self.app_state is State.ERROR and self.group.job is None and name in self.presets):
             try:
                 self.launch(Path(name))
@@ -1040,17 +1036,16 @@ class KitsuneApp(legacy.EliteLauncher):
         self.cancel_restart()
         if self.engine_operation or self.identity_busy:
             self.result("Дождись завершения операции с движком.")
-        elif not self.testing:
+        elif self.rules_apply:
+            self.result('Дождись проверки запуска с новыми списками.')
+        else:
             super().start_bat()
 
     def stop_bat(self):
         self.cancel_rules_recovery()
         self.rules_apply = None  # Manual stop keeps saved rules for the next launch.
         self.cancel_restart()
-        if self.testing:
-            self.cancel_autotest()
-        else:
-            super().stop_bat()
+        super().stop_bat()
 
     def settings_files(self):
         return {'preferences': legacy.PREFERENCES_PATH, 'profiles': self.profiles_path,
@@ -1074,12 +1069,16 @@ class KitsuneApp(legacy.EliteLauncher):
                 self.result(str(error))
 
     def restore(self):
-        if self.group.job is not None or self.testing or self.engine_operation:
+        if self.engine_busy():
             self.result('Останови движок перед восстановлением настроек.')
             return
         path = filedialog.askopenfilename(parent=self.advanced_dialog, filetypes=[('Kitsune backup', '*.json')])
-        if path and messagebox.askyesno(legacy.APP_NAME, 'Заменить текущие настройки резервной копией?', parent=self.advanced_dialog):
+        if path and messagebox.askyesno(legacy.APP_NAME, 'Восстановить настройки? Новые копии удаляют настройки, отсутствовавшие при сохранении. Старые копии дополняют текущие настройки.', parent=self.advanced_dialog):
             try:
+                if self.engine_busy():
+                    self.result('Состояние изменилось. Сначала останови движок.')
+                    return
+                self.cancel_restart()
                 self.cancel_rules_recovery()
                 runtime.restore_settings(path, self.settings_files())
                 self.preferences = legacy.StrategyPreferences()
@@ -1113,8 +1112,11 @@ class KitsuneApp(legacy.EliteLauncher):
         box.insert('1.0', '\n'.join(lines) or 'История пока пуста.')
         box.configure(state='disabled')
 
+    def can_connect_engine(self):
+        return not self.engine_busy() and super().can_connect_engine()
+
     def request_native_identity(self):
-        if self.identity_busy or self.engine_operation or self.pending is not None or self.group.job is not None or self.testing:
+        if self.identity_busy or self.engine_operation or self.pending is not None or self.group.job is not None:
             self.result('Сначала останови движок и заверши текущие операции.')
             return
         if legacy.BASE_DIR.resolve() != (legacy.APP_DIR / 'engine').resolve():
@@ -1123,15 +1125,20 @@ class KitsuneApp(legacy.EliteLauncher):
         self.cancel_restart()
         self.identity_busy = True
         self.result('Чтение версии ядра…')
-        program = legacy.BASE_DIR / 'bin' / 'winws2.exe'
+        root = legacy.BASE_DIR
+        program = root / 'bin' / 'winws2.exe'
         def worker():
             try:
+                legacy.validate_launch_engine(root)
                 args = dict(cwd=program.parent, capture_output=True, timeout=8,
                             creationflags=legacy.subprocess.CREATE_NO_WINDOW)
                 result = legacy.subprocess.run([str(program), '--kitsune-info'], **args)
                 if result.returncode == 0:
                     identity = runtime.decode_native_info(result.stdout.decode('utf-8').strip())
                 else:
+                    if result.returncode & 0xFFFFFFFF == legacy.STATUS_DLL_INIT_FAILED:
+                        raise RuntimeError('Ошибка инициализации DLL (0xC0000142)')
+                    legacy.validate_launch_engine(root)
                     result = legacy.subprocess.run([str(program), '--version'], **args)
                     if result.returncode != 0:
                         raise RuntimeError(f'Код чтения версии: {result.returncode}')
@@ -1142,7 +1149,7 @@ class KitsuneApp(legacy.EliteLauncher):
         threading.Thread(target=worker, daemon=True).start()
 
     def can_change_engine(self):
-        if self.engine_operation or self.identity_busy or self.testing or self.pending is not None or self.group.job is not None or self.closing or self.alive(self.engine_settings_dialog):
+        if self.engine_operation or self.identity_busy or self.pending is not None or self.group.job is not None or self.closing or self.alive(self.engine_settings_dialog):
             self.result('Сначала останови движок и заверши текущие операции.')
             return False
         if legacy.BASE_DIR.resolve() != (legacy.APP_DIR / 'engine').resolve():
@@ -1182,10 +1189,38 @@ class KitsuneApp(legacy.EliteLauncher):
         expected = dialog.get_input()
         if not expected:
             return
-        if not messagebox.askyesno(legacy.APP_NAME, 'Устанавливай только проверенный движок из доверенного источника. Продолжить?', parent=self.advanced_dialog):
+        if not messagebox.askyesno(legacy.APP_NAME, 'Устанавливай только доверенный движок. Текущая версия станет резервной, более старая останется в отдельной папке и займёт место на диске. Продолжить?', parent=self.advanced_dialog):
             return
         if self.can_change_engine():
             self.run_engine_operation(engine_updates.install_update, legacy.APP_DIR, path, expected.strip())
+
+    def request_archive_cleanup(self):
+        if not self.can_change_engine():
+            return
+        dialog = self.advanced_dialog
+        root = legacy.APP_DIR
+        if not any(root.glob('.kitsune-engine-archive-*')):
+            self.result('Старых архивов движка нет.')
+            return
+        if self.started_engine is None:
+            self.result('Перед очисткой запусти встроенный движок, дождись активного статуса и останови его.')
+            return
+        selected = filedialog.askdirectory(parent=dialog, initialdir=str(root), mustexist=True,
+                                          title='Выберите старую папку .kitsune-engine-archive-…')
+        if not selected or self.advanced_dialog is not dialog or not self.alive(dialog):
+            return
+        try:
+            identity = engine_updates.archive_identity(root, selected)
+        except (ValueError, OSError) as error:
+            self.result(str(error))
+            return
+        prompt = (f'Удалить архив со всеми файлами, включая старые списки и настройки?\n\n{selected}\n\n'
+                  'Kitsune запросит перенос в корзину Windows. Если корзина недоступна, '
+                  'удаление может быть необратимым. Копия для отката сохранится.')
+        if not messagebox.askyesno(legacy.APP_NAME, prompt, default='no', parent=dialog):
+            return
+        if self.advanced_dialog is dialog and self.alive(dialog) and self.can_change_engine():
+            self.run_engine_operation(engine_updates.recycle_archive, root, selected, identity, self.started_engine)
 
     def request_engine_rollback(self):
         if self.can_change_engine() and messagebox.askyesno(legacy.APP_NAME, 'Вернуть предыдущую копию движка и её настройки?', parent=self.advanced_dialog):
@@ -1194,15 +1229,19 @@ class KitsuneApp(legacy.EliteLauncher):
 
     def run_engine_operation(self, action, *args):
         self.cancel_restart()
+        if action in (engine_updates.install_update, engine_updates.rollback):
+            self.started_engine = None
         self.engine_operation = True
         self.result('Обработка движка… не закрывай Kitsune.')
         def worker():
             try:
                 result = action(*args) or 'Операция завершена. Проверь запуск движка.'
+                changed = action in (engine_updates.install_update, engine_updates.rollback)
             except Exception as error:
                 legacy.logger.exception('Engine update/rollback failed')
                 result = str(error)
-            self.update_events.put(result)
+                changed = False
+            self.update_events.put((result, changed))
         threading.Thread(target=worker, daemon=False).start()
 
     def open_engine_settings(self):
@@ -1227,7 +1266,6 @@ class KitsuneApp(legacy.EliteLauncher):
         self.close_address_view()
         self.cancel_rules_recovery()
         self.cancel_restart()
-        self.testing = None
         self.close_game_diagnostics()
         self.close_simple_dialog('user_lists_dialog')
         self.close_simple_dialog('history_dialog')
