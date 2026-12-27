@@ -39,30 +39,19 @@ Kitsune управляет 24 стратегиями, пользовательс
 
 ## Окна лаунчера
 
-<details>
-<summary>Архивные скриншоты версии 3.8</summary>
+Актуальный интерфейс Kitsune 3.9.5. Нажмите на карточку, чтобы открыть изображение в полном размере.
 
 <p align="center">
-  <a href="docs/screenshots/v3.8/main.webp"><img src="docs/screenshots/v3.8/main.webp" alt="Главное окно — ожидание" width="890"></a>
+  <a href="docs/screenshots/v3.9.5/main.webp"><img src="docs/screenshots/v3.9.5/main.webp" alt="Kitsune 3.9.5 — главное окно" width="890"></a>
 </p>
 
-| Запуск | Активен |
-| :---: | :---: |
-| <a href="docs/screenshots/v3.8/main-starting.webp"><img src="docs/screenshots/v3.8/main-starting.webp" alt="Запуск" width="400"></a> | <a href="docs/screenshots/v3.8/main-active.webp"><img src="docs/screenshots/v3.8/main-active.webp" alt="Активен" width="400"></a> |
+<p align="center">
+  <a href="docs/screenshots/v3.9.5/strategies.webp"><img src="docs/screenshots/v3.9.5/strategies.webp" alt="Kitsune 3.9.5 — управление стратегиями" width="890"></a>
+</p>
 
-| Диагностика | Сервисы и диагностика |
+| Диагностика | Настройки |
 | :---: | :---: |
-| <a href="docs/screenshots/v3.8/diagnostics.webp"><img src="docs/screenshots/v3.8/diagnostics.webp" alt="Диагностика" width="400"></a> | <a href="docs/screenshots/v3.8/advanced-diagnostics.webp"><img src="docs/screenshots/v3.8/advanced-diagnostics.webp" alt="Сервисы и диагностика" width="400"></a> |
-
-| Настройки | Мои адреса |
-| :---: | :---: |
-| <a href="docs/screenshots/v3.8/settings.webp"><img src="docs/screenshots/v3.8/settings.webp" alt="Настройки" width="400"></a> | <a href="docs/screenshots/v3.8/my-addresses.webp"><img src="docs/screenshots/v3.8/my-addresses.webp" alt="Мои адреса" width="400"></a> |
-
-| Все адреса | Игровые соединения |
-| :---: | :---: |
-| <a href="docs/screenshots/v3.8/all-addresses.webp"><img src="docs/screenshots/v3.8/all-addresses.webp" alt="Все адреса" width="400"></a> | <a href="docs/screenshots/v3.8/game-connections.webp"><img src="docs/screenshots/v3.8/game-connections.webp" alt="Игровые соединения" width="400"></a> |
-
-</details>
+| <a href="docs/screenshots/v3.9.5/diagnostics.webp"><img src="docs/screenshots/v3.9.5/diagnostics.webp" alt="Kitsune 3.9.5 — диагностика" width="400"></a> | <a href="docs/screenshots/v3.9.5/settings.webp"><img src="docs/screenshots/v3.9.5/settings.webp" alt="Kitsune 3.9.5 — настройки" width="400"></a> |
 
 ## Мои адреса
 
